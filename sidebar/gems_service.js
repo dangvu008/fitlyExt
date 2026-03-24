@@ -256,7 +256,7 @@ export async function getEstimatedTryOnsRemaining(quality = 'standard') {
     }
   }
   
-  const gemCost = quality === 'hd' ? 2 : 1
+  const gemCost = quality === 'hd' ? 10 : 10 // Standard and HD now same cost
   const remaining = Math.floor(result.balance / gemCost)
   
   return {
@@ -353,6 +353,7 @@ export function getTransactionTypeDisplayName(type) {
   const displayNames = {
     'purchase': 'Mua Gems',
     'tryon': 'Try-On',
+    'used': 'Sử dụng',
     'refund': 'Hoàn tiền'
   }
   
@@ -369,6 +370,7 @@ export function getTransactionTypeIcon(type) {
   const icons = {
     'purchase': '💰',
     'tryon': '👗',
+    'used': '✨',
     'refund': '↩️'
   }
   
@@ -413,7 +415,7 @@ export function formatTransactionAmount(amount, type) {
  * @returns {boolean} true nếu balance thấp
  */
 export function isLowBalance(balance) {
-  return balance < 5
+  return balance < 10
 }
 
 /**
@@ -427,7 +429,7 @@ export function getLowBalanceWarning(balance) {
     return 'Bạn đã hết Gems. Vui lòng mua thêm để tiếp tục sử dụng.'
   }
   
-  if (balance < 5) {
+  if (balance < 10) {
     return `Bạn chỉ còn ${balance} Gems. Hãy mua thêm để không bị gián đoạn.`
   }
   

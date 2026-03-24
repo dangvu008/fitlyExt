@@ -1,0 +1,410 @@
+/* ===========================================
+   HEADER - Glassmorphism
+   =========================================== */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-3);
+  background: oklch(98.5% 0.008 80 / 0.95);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid oklch(95% 0.01 65 / 0.8);
+  box-shadow: inset 0 -1px 0 oklch(99% 0.003 80 / 0.5);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  height: 52px;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* Reduced gap */
+  cursor: pointer;
+}
+
+.logo-icon {
+  width: 24px;
+  /* Smaller logo */
+  height: 24px;
+  background: var(--gradient-primary);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-sm);
+  color: white;
+}
+
+.logo-icon svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+  stroke: currentColor;
+}
+
+.logo-text {
+  font-family: var(--font-family-heading);
+  font-size: 18px;
+  /* Smaller font */
+  font-weight: 700;
+  color: var(--color-primary-dark);
+  letter-spacing: -0.5px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* Reduced gap */
+}
+
+/* Close Sidebar Button */
+.close-sidebar-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-foreground-muted);
+  cursor: pointer;
+  transition: var(--transition-base);
+  padding: 0;
+  margin-left: 2px;
+  opacity: 0.5;
+}
+
+.close-sidebar-btn:hover {
+  background: oklch(93% 0.005 50);
+  color: var(--color-foreground);
+  opacity: 1;
+}
+
+.close-sidebar-btn .material-symbols-outlined {
+  font-size: 18px;
+  font-variation-settings: 'wght' 500;
+}
+
+/* Gems Badge Compact */
+.gems-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  background: oklch(97% 0.015 50);
+  border: 1px solid #efebe9;
+  border-radius: var(--radius-full);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition-base);
+  height: 28px;
+  /* Smaller height */
+}
+
+.gems-badge.compact {
+  padding: 0 8px;
+  background: transparent;
+  border: none;
+}
+
+.gems-badge.compact:hover {
+  background: oklch(96% 0.005 50);
+}
+
+.gem-icon {
+  font-size: 16px !important;
+  color: #29b6f6;
+  font-variation-settings: 'FILL' 1;
+}
+
+.gem-count {
+  color: var(--color-primary-dark);
+  font-weight: 700;
+  font-family: var(--font-family-body);
+}
+
+/* Profile Trigger (Avatar + Text) */
+.profile-wrapper {
+  position: relative;
+}
+
+.profile-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* Space between avatar and text */
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 4px 8px 4px 4px;
+  border-radius: 32px;
+  transition: background 0.2s;
+  text-align: left;
+}
+
+.profile-trigger:hover {
+  background: oklch(96% 0.005 50);
+}
+
+.profile-avatar-container {
+  position: relative;
+  width: 28px;
+  height: 28px;
+}
+
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid oklch(94% 0.006 50);
+}
+
+.avatar-fallback {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: linear-gradient(135deg, oklch(65% 0.06 50), oklch(50% 0.08 50));
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+/* Flag Badge */
+.avatar-badge {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  width: 12px;
+  height: 12px;
+  background: white;
+  border: 1.5px solid white;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(141, 110, 99, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 8px;
+}
+
+.profile-text-info {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+
+.greeting-text {
+  font-family: var(--font-family-body);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: oklch(68% 0.01 240);
+  /* Light gray */
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.username-text {
+  font-family: var(--font-family-heading);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-foreground);
+  max-width: 100px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Updated Profile Dropdown Menu */
+.profile-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 260px;
+  /* Wider for info */
+  background: #fdfbf7;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xl);
+  z-index: 1000;
+  overflow: hidden;
+  padding: 0;
+  /* Reset padding */
+  animation: dropdownSlideIn 0.25s var(--ease-out-expo);
+  transform-origin: top right;
+}
+
+/* Menu Header */
+.menu-header {
+  padding: 16px;
+  background: var(--color-background-secondary);
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.menu-avatar-large {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: white;
+  border: 2px solid white;
+  box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--color-primary-dark);
+}
+
+.menu-avatar-large img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.menu-user-info {
+  flex: 1;
+  overflow: hidden;
+}
+
+.menu-username {
+  font-family: var(--font-family-heading);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--color-foreground);
+  margin-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-email {
+  font-family: var(--font-family-body);
+  font-size: 11px;
+  color: var(--color-foreground-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-menu-items {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+}
+
+.profile-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: var(--color-foreground);
+  font-size: 13px;
+  font-weight: 500;
+  font-family: var(--font-family-body);
+  cursor: pointer;
+  transition: background 0.2s;
+  text-align: left;
+}
+
+.profile-menu-item:hover {
+  background: oklch(95% 0.006 50);
+  color: var(--color-primary-dark);
+}
+
+.profile-menu-item .menu-icon {
+  font-size: 20px;
+  width: 20px;
+  color: oklch(68% 0.01 240);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.profile-menu-item:hover .menu-icon {
+  color: var(--color-primary);
+}
+
+.menu-item-text {
+  flex: 1;
+}
+
+.menu-item-value {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-primary);
+  background: rgba(141, 110, 99, 0.1);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.text-danger {
+  color: var(--color-error);
+}
+
+.text-danger:hover {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.text-danger .menu-icon {
+  color: #fca5a5;
+}
+
+.text-danger:hover .menu-icon {
+  color: #dc2626;
+}
+
+/* Language Header Button (Flag) */
+.language-header-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: oklch(96% 0.005 50);
+  border: 1px solid var(--color-border);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.language-header-btn:hover {
+  background: oklch(93% 0.005 50);
+  border-color: var(--color-border-dark);
+  transform: scale(1.05);
+}
+
+.header-lang-flag {
+  font-size: 16px;
+  line-height: 1;
+}
+
+/* Hide profile-wrapper when not authenticated */
+.profile-wrapper.guest-hidden {
+  display: none !important;
+}
+
+

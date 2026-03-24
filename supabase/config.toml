@@ -354,6 +354,13 @@ authorization_url_path = "/oauth/consent"
 # Allow dynamic client registration
 allow_dynamic_registration = false
 
+# ── Edge Functions ──
+# CRITICAL: Supabase Auth đã chuyển sang ES256 signing, nhưng Gateway vẫn verify bằng
+# HS256 JWT secret → "Invalid JWT" cho mọi user token. Tắt Gateway verify ở đây.
+# An toàn vì Edge Function tự verify bằng userClient.auth.getUser() (gọi Auth server).
+[functions.process-tryon]
+verify_jwt = false
+
 [edge_runtime]
 enabled = true
 # Supported request policies: `oneshot`, `per_worker`.

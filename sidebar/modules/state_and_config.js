@@ -69,19 +69,70 @@ const state = {
 // ==========================================
 // CONFIG
 // ==========================================
-const GEM_COST_STANDARD = 5;
+const GEM_COST_STANDARD = 10;
 const GEM_COST_HD = 10;
+const GEM_COST_EDIT = 8;
+const GEM_COST_TRANSFER = 10;
+const GEM_COST_ANALYZE = 1;
 const MAX_SELECTED_ITEMS = 5;
+
+const SAMPLE_WARDROBE_ITEMS = [
+    {
+        id: 'sample-top-1',
+        imageUrl: 'https://imagedelivery.net/qN-Bf1D73hED6VwLofVz0A/top.jpg/public', // placeholder
+        name: 'Áo Thun Trắng (Mẫu)',
+        category: 'top',
+        isSample: true,
+        sourceType: 'sample',
+        saved: true
+    },
+    {
+        id: 'sample-bottom-1',
+        imageUrl: 'https://imagedelivery.net/qN-Bf1D73hED6VwLofVz0A/bottom.jpg/public', // placeholder
+        name: 'Quần Jeans (Mẫu)',
+        category: 'bottom',
+        isSample: true,
+        sourceType: 'sample',
+        saved: true
+    },
+    {
+        id: 'sample-dress-1',
+        imageUrl: 'https://imagedelivery.net/qN-Bf1D73hED6VwLofVz0A/dress.jpg/public', // placeholder
+        name: 'Váy Đen (Mẫu)',
+        category: 'dress',
+        isSample: true,
+        sourceType: 'sample',
+        saved: true
+    }
+];
 
 // ==========================================
 // I18N HELPERS
 // ==========================================
-function t(key, vars = {}) {
+function t(key, varsOrLocale = {}, maybeVars = {}) {
     if (!i18nT) {
         console.warn('[i18n] i18n module not loaded');
         return key;
     }
-    return i18nT(key, state.locale, vars);
+
+    let locale = state.locale;
+    let vars = varsOrLocale;
+
+    // Backward compatibility: t(key, 'vi', { ...vars })
+    if (typeof varsOrLocale === 'string') {
+        locale = varsOrLocale;
+        vars = maybeVars;
+    }
+
+    const safeVars = vars && typeof vars === 'object' ? vars : {};
+    const translated = i18nT(key, locale, safeVars);
+
+    // Support the existing call style: t('key', { default: 'fallback text' })
+    if (translated === key && typeof safeVars.default === 'string') {
+        return safeVars.default;
+    }
+
+    return translated;
 }
 
 function formatPrice(amountVND) {
@@ -165,7 +216,11 @@ const elements = {
 window.state = state;
 window.GEM_COST_STANDARD = GEM_COST_STANDARD;
 window.GEM_COST_HD = GEM_COST_HD;
+window.GEM_COST_EDIT = GEM_COST_EDIT;
+window.GEM_COST_TRANSFER = GEM_COST_TRANSFER;
+window.GEM_COST_ANALYZE = GEM_COST_ANALYZE;
 window.MAX_SELECTED_ITEMS = MAX_SELECTED_ITEMS;
+window.SAMPLE_WARDROBE_ITEMS = SAMPLE_WARDROBE_ITEMS;
 window.t = t;
 window.formatPrice = formatPrice;
 window.getTimeAgo = getTimeAgo;

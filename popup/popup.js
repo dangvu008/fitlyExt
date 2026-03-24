@@ -34,6 +34,7 @@ const elements = {
     userEmail: $('user-email'),
     openSidebar: $('open-sidebar'),
     selectImage: $('select-image'),
+    regionCapture: $('region-capture'),
     viewWardrobe: $('view-wardrobe'),
     openWeb: $('open-web'),
     // Dropdown menu elements
@@ -57,6 +58,9 @@ async function init() {
     // Show loading initially (it's visible in HTML by default, but let's be explicit)
     showLoading();
 
+    // Display extension version in footer
+    displayVersion();
+
     // Race condition: Auth check vs Timeout
     // If auth check takes too long (> 5s), we fallback to auth section
     const authCheckPromise = checkAuthState();
@@ -71,6 +75,17 @@ async function init() {
     }
 
     setupEventListeners();
+}
+
+/**
+ * Display extension version from manifest.json in popup footer
+ */
+function displayVersion() {
+    const manifest = chrome.runtime.getManifest();
+    const versionEl = document.getElementById('app-version');
+    if (versionEl && manifest.version) {
+        versionEl.textContent = `v${manifest.version}`;
+    }
 }
 
 async function checkAuthState() {
@@ -133,7 +148,11 @@ function showMainSection() {
 
     // Update avatar with fallback logic
     const avatarEl = document.querySelector('.user-avatar');
-    const avatarUrl = state.profile?.avatar_url || state.user?.user_metadata?.avatar_url;
+    const meta = state.user?.user_metadata || {};
+    const identity = state.user?.identities?.[0]?.identity_data || {};
+    const avatarUrl = state.profile?.avatar_url
+        || meta.avatar_url || meta.picture || meta.avatar
+        || identity.avatar_url || identity.picture;
     const initial = displayName.charAt(0).toUpperCase();
 
     if (avatarEl) {
@@ -275,11 +294,26 @@ function setupEventListeners() {
         window.close();
     });
 
-    // Menu: Logout
+    // Menu: Logout (dropdown menu)
     elements.menuLogout?.addEventListener('click', async () => {
         await chrome.runtime.sendMessage({ type: 'LOGOUT' });
         closeProfileMenu();
         showAuthSection();
+    });
+
+    // Standalone Logout Button (always visible in main section)
+    const popupLogoutBtn = document.getElementById('popup-logout-btn');
+    popupLogoutBtn?.addEventListener('click', async () => {
+        popupLogoutBtn.disabled = true;
+        popupLogoutBtn.textContent = 'Đang đăng xuất...';
+        try {
+            await chrome.runtime.sendMessage({ type: 'LOGOUT' });
+            showAuthSection();
+        } catch (err) {
+            console.error('Logout failed:', err);
+            popupLogoutBtn.disabled = false;
+            popupLogoutBtn.innerHTML = '<span class="material-icons-round">logout</span> Đăng xuất';
+        }
     });
 
     // ==========================================
@@ -295,15 +329,34 @@ function setupEventListeners() {
         window.close();
     });
 
-    // Select image from page
+    // Select image from page — inject Image Picker Mode
     elements.selectImage?.addEventListener('click', async () => {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         if (tab) {
-            await chrome.sidePanel.open({ tabId: tab.id });
+            // Inject picker script into the active tab (works on ANY page)
             try {
-                await chrome.tabs.sendMessage(tab.id, { type: 'START_IMAGE_SELECTION' });
+                await chrome.scripting.executeScript({
+                    target: { tabId: tab.id },
+                    files: ['content_scripts/image_picker_mode.js']
+                });
             } catch (error) {
-                console.log('Content script may not be loaded');
+                console.warn('Failed to inject image picker:', error.message);
+            }
+        }
+        window.close();
+    });
+
+    // Region capture — inject Region Capture Mode (chụp vùng ảnh)
+    elements.regionCapture?.addEventListener('click', async () => {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tab) {
+            try {
+                await chrome.scripting.executeScript({
+                    target: { tabId: tab.id },
+                    files: ['content_scripts/region_capture_mode.js']
+                });
+            } catch (error) {
+                console.warn('Failed to inject region capture:', error.message);
             }
         }
         window.close();
@@ -327,6 +380,7 @@ function setupEventListeners() {
         chrome.tabs.create({ url: 'http://localhost:3000/profile' });
         window.close();
     });
+
 }
 
 // ==========================================
@@ -345,4 +399,3 @@ chrome.runtime.onMessage.addListener((message) => {
 // ==========================================
 
 init();
-

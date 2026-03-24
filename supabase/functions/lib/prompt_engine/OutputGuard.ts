@@ -216,6 +216,34 @@ export async function guardOutput(
                 // Vision check errors should NEVER block the user
                 console.warn('[OutputGuard] ⚠️ Vision check error (passing through):', visionError)
             }
+
+            // ═══ CHECK 5: IMAGE_A contamination detection ═══
+            // Detects when AI "pastes" the entire on-model image from IMAGE_A
+            // instead of extracting only the clothing. Compares result background/pose
+            // against IMAGE_A to detect contamination.
+            try {
+                console.log('[OutputGuard] 🔍 CHECK 5: IMAGE_A contamination detection...')
+                const contaminationResult = await checkImageAContamination(
+                    resultImageUrl,
+                    clothingImageUrls[0],
+                    modelImageUrl,
+                    replicateApiKey,
+                )
+                if (contaminationResult.contaminated) {
+                    console.warn(`[OutputGuard] ❌ IMAGE_A contamination detected! Reason: ${contaminationResult.reason}`)
+                    return {
+                        passed: false,
+                        reason: `AI pasted IMAGE_A instead of extracting clothing: ${contaminationResult.reason}`,
+                        suspectedMatch: 'clothing_image',
+                        matchedUrl: clothingImageUrls[0],
+                        confidence: contaminationResult.confidence,
+                    }
+                }
+                console.log(`[OutputGuard] ✅ No IMAGE_A contamination (confidence: ${contaminationResult.confidence})`)
+            } catch (contaminationError) {
+                // Contamination check errors should NEVER block the user
+                console.warn('[OutputGuard] ⚠️ Contamination check error (passing through):', contaminationError)
+            }
         }
 
         console.log('[OutputGuard] ✅ Output appears to be a genuinely processed image')
@@ -312,6 +340,106 @@ Rules:
     const result = JSON.parse(jsonMatch[0])
     return {
         changed: result.clothing_changed === true,
+        reason: result.reason || 'unknown',
+        confidence: typeof result.confidence === 'number' ? result.confidence : 0.5,
+    }
+}
+
+/**
+ * Use Gemini Vision to detect if the result image was "pasted" from IMAGE_A
+ * (the clothing image). Compares background, body pose, and overall composition
+ * to detect when AI copies the entire on-model photo instead of extracting clothing.
+ */
+async function checkImageAContamination(
+    resultImageUrl: string,
+    clothingImageUrl: string,
+    modelImageUrl: string,
+    replicateApiKey: string,
+): Promise<{ contaminated: boolean; reason: string; confidence: number }> {
+    const prompt = `You are a virtual try-on quality inspector. You will receive THREE images:
+- IMAGE 1 (first): The RESULT image (output from virtual try-on)
+- IMAGE 2 (second): The CLOTHING image (product photo — may contain a model wearing clothes)
+- IMAGE 3 (third): The PERSON image (original user photo, used as base)
+
+Your task: Detect if the RESULT was "pasted" from the CLOTHING image instead of properly extracting only the garment.
+
+A PASTED result means the AI copied the entire CLOTHING image (including background, model's body/pose)
+and only swapped the face from the PERSON image. This is WRONG.
+
+A CORRECT result should look like the PERSON image with only the clothing changed — same background,
+same pose, same body proportions as the PERSON image.
+
+Compare and answer ONLY with valid JSON:
+{
+  "contaminated": true or false,
+  "confidence": 0.0 to 1.0,
+  "background_source": "person_image" or "clothing_image" or "mixed" or "new",
+  "body_pose_source": "person_image" or "clothing_image" or "mixed",
+  "reason": "brief explanation"
+}
+
+Rules:
+- If result background matches CLOTHING image (not PERSON image) → contaminated: true
+- If result body pose matches CLOTHING image model's pose → contaminated: true
+- If result looks like CLOTHING image with face swap → contaminated: true
+- If result background matches PERSON image AND pose matches PERSON → contaminated: false
+- confidence 0.9+ means you are very certain`
+
+    const response = await fetch(
+        'https://api.replicate.com/v1/models/google/gemini-2.5-flash-preview/predictions',
+        {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${replicateApiKey}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'wait=30',
+            },
+            body: JSON.stringify({
+                input: {
+                    prompt,
+                    image_input: [resultImageUrl, clothingImageUrl, modelImageUrl],
+                },
+            }),
+        }
+    )
+
+    if (!response.ok) {
+        throw new Error(`Contamination check API error ${response.status}: ${await response.text()}`)
+    }
+
+    const prediction = await response.json()
+    let output = prediction.output
+
+    // Poll if not done yet
+    if (prediction.status !== 'succeeded' && prediction.urls?.get) {
+        const maxWait = 30000
+        const start = Date.now()
+        while (Date.now() - start < maxWait) {
+            const res = await fetch(prediction.urls.get, {
+                headers: { 'Authorization': `Bearer ${replicateApiKey}` },
+            })
+            const data = await res.json()
+            if (data.status === 'succeeded') {
+                output = typeof data.output === 'string' ? data.output : data.output?.[0] || ''
+                break
+            }
+            if (data.status === 'failed' || data.status === 'canceled') {
+                throw new Error(`Contamination prediction ${data.status}: ${data.error}`)
+            }
+            await new Promise(r => setTimeout(r, 2000))
+        }
+    }
+
+    // Parse JSON from output
+    const outputText = typeof output === 'string' ? output : output?.[0] || ''
+    const jsonMatch = outputText.match(/\{[\s\S]*\}/)
+    if (!jsonMatch) {
+        throw new Error('Cannot parse contamination check output')
+    }
+
+    const result = JSON.parse(jsonMatch[0])
+    return {
+        contaminated: result.contaminated === true,
         reason: result.reason || 'unknown',
         confidence: typeof result.confidence === 'number' ? result.confidence : 0.5,
     }

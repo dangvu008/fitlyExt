@@ -7,8 +7,11 @@
     <title>Fitly - Virtual Try-On</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round|Material+Symbols+Outlined" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round|Material+Symbols+Outlined"
+        rel="stylesheet">
     <link rel="stylesheet" href="popup.css">
 </head>
 
@@ -24,13 +27,13 @@
         <header class="header hidden">
             <div class="logo">
                 <div class="logo-icon">
-                    <svg viewBox="0 0 32 32" fill="none">
-                        <g transform="translate(16, 17) scale(0.6) translate(-16, -16)">
-                            <path d="M10 12 L10 26 L22 26 L22 12" fill="white" />
-                            <path d="M12 8 L16 11 L20 8 L22 12 L16 13.5 L10 12 L12 8 Z" fill="white" />
-                            <path d="M10 12 L6 14 L8 20 L10 18" fill="white" />
-                            <path d="M22 12 L26 14 L24 20 L22 18" fill="white" />
-                        </g>
+                    <svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+                        <!-- Stylized F -->
+                        <rect x="118" y="128" width="58" height="270" rx="10" fill="white"/>
+                        <rect x="118" y="128" width="180" height="56" rx="10" fill="white"/>
+                        <rect x="118" y="238" width="140" height="50" rx="10" fill="white"/>
+                        <!-- Dress silhouette -->
+                        <path d="M295 145C295 145 320 148 340 145L380 230L355 230L345 215L345 380C345 390 337 398 327 398L263 398C253 398 245 390 245 380L245 215L235 230L210 230L250 145C262 148 283 148 295 145Z" fill="white" opacity="0.9"/>
                     </svg>
                 </div>
                 <span class="logo-text">Fitly</span>
@@ -44,7 +47,8 @@
         <!-- Auth Section (hidden in demo mode) -->
         <section id="auth-section" class="section auth-section hidden">
             <div class="auth-content">
-                <span class="material-icons-round auth-icon" style="font-size: 48px; opacity: 0.5;">account_circle</span>
+                <span class="material-icons-round auth-icon"
+                    style="font-size: 48px; opacity: 0.5;">account_circle</span>
                 <p>Đăng nhập để bắt đầu thử đồ</p>
                 <button id="login-btn" class="btn btn-primary btn-full">
                     Đăng nhập
@@ -133,6 +137,10 @@
                         <span class="material-icons-round">add_photo_alternate</span>
                         Chọn ảnh
                     </button>
+                    <button id="region-capture" class="btn btn-secondary">
+                        <span class="material-icons-round">crop</span>
+                        Chọn vùng
+                    </button>
                     <button id="view-wardrobe" class="btn btn-secondary">
                         <span class="material-icons-round">checkroom</span>
                         Tủ đồ
@@ -140,10 +148,6 @@
                 </div>
             </div>
 
-            <!-- Demo Mode Banner -->
-            <div id="demo-mode-banner" class="demo-banner">
-                🧪 Demo Mode - Không cần đăng nhập
-            </div>
 
             <!-- Tips -->
             <div class="tips">
@@ -151,11 +155,19 @@
                 <p class="tip-text">Chuột phải vào ảnh quần áo trên bất kỳ trang web nào và chọn "Thử đồ này với Fitly"
                 </p>
             </div>
+
+            <!-- Logout Button (always visible when logged in) -->
+            <button id="popup-logout-btn" class="btn-logout-standalone">
+                <span class="material-icons-round">logout</span>
+                Đăng xuất
+            </button>
         </section>
 
         <!-- Footer -->
         <footer class="footer">
             <a href="http://localhost:3000" target="_blank" id="open-web">Mở Web App</a>
+            <span class="footer-divider">·</span>
+            <span id="app-version" class="version-badge">v1.0.0</span>
         </footer>
     </div>
     <script src="../lib/icons.js"></script>

@@ -12,18 +12,18 @@ import { forceRefreshToken } from './auth_state_manager.js';
 // MV3 race fix: session must be restored before processing messages
 import { sessionReady } from './session_ready_gate.js';
 import { handleFetchImage } from './fetch_image_proxy_bypass_cors.js';
-import { handleAddToWardrobe, handleGetWardrobe } from './wardrobe_manager.js';
+import { handleAddToWardrobe, handleGetWardrobe, handleUploadClothingToWardrobe } from './wardrobe_manager.js';
 // NOTE: handleContextTryonImage, handleContextAddWardrobe are now handled
 // directly in service_worker.js to bypass sessionReady gate (see FIX comment there).
 import { handleGetRecentClothing, handleSaveRecentClothing, handleDeleteRecentClothing, handleSaveClothingToWardrobe, handleDeleteWardrobeItem } from './recent_clothing_manager.js';
 import { handleProcessTryOn, handleRefundGems } from './process_tryon.js';
 import { handleEditImage } from './process_edit.js';
-import { handleSaveOutfit, handleGetOutfits, handleGetTryonHistory, handleDeleteOutfit, handleGetDeletedOutfits, handleRestoreOutfit, handlePermanentDeleteOutfit } from './outfit_manager.js';
-import { handleGetUserModels, handleAddUserModel, handleDeleteUserModel, handleSetDefaultModel, handleGetDefaultModel, handleSaveModelImage, handleGetModelImage, handleGetSampleModels, handleGetSampleClothing } from './user_model_manager.js';
+import { handleSaveOutfit, handleGetOutfits, handleGetTryonHistory, handleDeleteOutfit, handleGetDeletedOutfits, handleRestoreOutfit, handlePermanentDeleteOutfit, handleRenameOutfit } from './outfit_manager.js';
+import { handleGetUserModels, handleAddUserModel, handleDeleteUserModel, handleSetDefaultModel, handleGetDefaultModel, handleSaveModelImage, handleGetModelImage } from './user_model_manager.js';
 import { handleUpdateSettings, handleGetSettings } from './settings_manager.js';
 import { syncToCloud, syncFromCloud } from './cloud_sync.js';
 
-import { handleCheckPaymentStatus, handleGetGemsBalance } from './payment_handlers.js';
+import { handleCheckPaymentStatus, handleGetGemsBalance, handleGetGemPackages } from './payment_handlers.js';
 
 function getApiBaseUrl() {
     return FEATURES.USE_LOCAL_API ? 'http://localhost:54321' : SUPABASE_AUTH_URL;
@@ -38,6 +38,9 @@ export async function handleMessage(message, sender) {
         switch (message.type) {
             case 'GET_SERVER_URL':
                 return { url: getApiBaseUrl() };
+
+
+
             case 'GET_AUTH_STATE':
                 return await handleGetAuthState();
             case 'ENABLE_GUEST_MODE':
@@ -56,10 +59,14 @@ export async function handleMessage(message, sender) {
                 return await handleProcessTryOn(message.data);
             case 'ADD_TO_WARDROBE':
                 return await handleAddToWardrobe(message.data);
+            case 'UPLOAD_CLOTHING_TO_WARDROBE':
+                return await handleUploadClothingToWardrobe(message.data);
             case 'GET_WARDROBE':
                 return await handleGetWardrobe(message.data);
             case 'GET_GEMS_BALANCE':
                 return await handleGetGemsBalance();
+            case 'GET_GEM_PACKAGES':
+                return await handleGetGemPackages();
             // CONTEXT_TRYON_IMAGE and CONTEXT_ADD_WARDROBE are now handled
             // directly in service_worker.js — bypasses sessionReady gate for faster response
             case 'SAVE_OUTFIT':
@@ -74,18 +81,23 @@ export async function handleMessage(message, sender) {
                 return await handleRestoreOutfit(message.data);
             case 'PERMANENT_DELETE_OUTFIT':
                 return await handlePermanentDeleteOutfit(message.data);
+            case 'RENAME_OUTFIT':
+                return await handleRenameOutfit(message.data);
             case 'IMAGE_SELECTED':
                 await chrome.storage.session.set({
-                    pending_clothing_image: message.imageUrl
+                    pending_clothing_image: message.imageUrl,
+                    pending_original_url: message.originalUrl || message.imageUrl,
+                    pending_source_url: message.sourceUrl || null
                 });
                 return { success: true };
             case 'GET_PENDING_IMAGE':
-                const data = await chrome.storage.session.get(['pending_clothing_image', 'pending_source_url']);
+                const data = await chrome.storage.session.get(['pending_clothing_image', 'pending_source_url', 'pending_original_url']);
                 if (data.pending_clothing_image) {
-                    await chrome.storage.session.remove(['pending_clothing_image', 'pending_source_url']);
+                    await chrome.storage.session.remove(['pending_clothing_image', 'pending_source_url', 'pending_original_url']);
                     return {
                         imageUrl: data.pending_clothing_image,
-                        sourceUrl: data.pending_source_url
+                        sourceUrl: data.pending_source_url,
+                        originalUrl: data.pending_original_url || data.pending_clothing_image
                     };
                 }
                 return { imageUrl: null };
@@ -120,10 +132,6 @@ export async function handleMessage(message, sender) {
                 return await handleSetDefaultModel(message.data);
             case 'GET_DEFAULT_MODEL':
                 return await handleGetDefaultModel();
-            case 'GET_SAMPLE_MODELS':
-                return handleGetSampleModels();
-            case 'GET_SAMPLE_CLOTHING':
-                return handleGetSampleClothing();
             case 'SYNC_TO_CLOUD':
                 return await syncToCloud();
             case 'SYNC_FROM_CLOUD':
@@ -150,18 +158,43 @@ export async function handleMessage(message, sender) {
             case 'GET_TRYON_HISTORY':
                 return await handleGetTryonHistory(message.data);
             case 'FETCH_IMAGE_FOR_CACHE': {
-                // FIX 6: Proxy image fetch through background SW to bypass sidebar CORS restrictions
+                // Proxy image fetch through background SW to bypass sidebar CORS restrictions.
                 // Background has host permissions from manifest, sidebar content script does not.
                 try {
                     const imgUrl = message.imageUrl;
-                    if (!imgUrl || imgUrl.startsWith('data:')) {
+                    if (!imgUrl || typeof imgUrl !== 'string') {
                         return { success: false, error: 'Invalid URL for cache proxy' };
                     }
+                    // SECURITY: Validate URL scheme — only allow http/https
+                    if (!imgUrl.startsWith('https://') && !imgUrl.startsWith('http://')) {
+                        return { success: false, error: 'Only http/https URLs are allowed' };
+                    }
+                    // SECURITY: Block private/internal IPs to prevent SSRF
+                    try {
+                        const urlObj = new URL(imgUrl);
+                        const hostname = urlObj.hostname;
+                        if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0'
+                            || hostname.startsWith('192.168.') || hostname.startsWith('10.')
+                            || hostname.startsWith('172.16.') || hostname.endsWith('.local')) {
+                            return { success: false, error: 'Internal URLs are not allowed' };
+                        }
+                    } catch (_) {
+                        return { success: false, error: 'Invalid URL format' };
+                    }
+                    // SECURITY: Limit response size (10MB max)
+                    const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
                     const imgResponse = await fetch(imgUrl);
                     if (!imgResponse.ok) {
                         return { success: false, error: `HTTP ${imgResponse.status}` };
                     }
+                    const contentLength = parseInt(imgResponse.headers.get('content-length') || '0', 10);
+                    if (contentLength > MAX_IMAGE_SIZE) {
+                        return { success: false, error: 'Image too large (max 10MB)' };
+                    }
                     const blob = await imgResponse.blob();
+                    if (blob.size > MAX_IMAGE_SIZE) {
+                        return { success: false, error: 'Image too large (max 10MB)' };
+                    }
                     const arrayBuffer = await blob.arrayBuffer();
                     const bytes = new Uint8Array(arrayBuffer);
                     let binary = '';
@@ -200,4 +233,3 @@ export async function handleMessage(message, sender) {
         return { success: false, error: error.message };
     }
 }
-

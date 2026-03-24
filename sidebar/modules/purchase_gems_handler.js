@@ -17,29 +17,27 @@
  * - Validate package_id trước khi gọi Edge Function
  */
 
+// SUPABASE_URL đã được khai báo trong manage_gems_and_language_panel.js (cùng scope)
+
 // ============================================================================
 // FETCH GEM PACKAGES
 // ============================================================================
 
 /**
- * Fetch available gem packages từ database
+ * Fetch available gem packages qua background message handler
+ * Sidebar không có supabase client → phải gọi qua chrome.runtime.sendMessage
  * @returns {Promise<Array>} List of gem packages
  */
 async function fetchGemPackages() {
     try {
-        const { data, error } = await supabase
-            .from('gem_packages')
-            .select('*')
-            .eq('is_active', true)
-            .eq('gateway_provider', 'polar')
-            .order('gems', { ascending: true });
+        const response = await chrome.runtime.sendMessage({ type: 'GET_GEM_PACKAGES' });
 
-        if (error) {
-            console.error('[fetchGemPackages] Error:', error);
+        if (!response || !response.success) {
+            console.error('[fetchGemPackages] Error:', response?.error || 'No response');
             return [];
         }
 
-        return data || [];
+        return response.packages || [];
     } catch (error) {
         console.error('[fetchGemPackages] Exception:', error);
         return [];
@@ -62,7 +60,7 @@ function renderGemPackages(packages) {
     container.innerHTML = '';
 
     // Get current locale
-    const locale = window.state?.locale || 'vi';
+    const locale = window.state?.locale || 'en';
     const { formatCurrency } = window.i18n || {};
 
     // Package icons

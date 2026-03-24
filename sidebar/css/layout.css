@@ -1,0 +1,101 @@
+/* ===========================================
+   MAIN CONTENT
+   =========================================== */
+.main-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.main-body::-webkit-scrollbar {
+  width: 4px;
+}
+
+.main-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.main-body::-webkit-scrollbar-thumb {
+  background: var(--color-border-dark);
+  border-radius: 2px;
+}
+
+/* ===========================================
+   SECTIONS - Card Style
+   =========================================== */
+.section {
+  background: var(--color-card);
+  border: 1px solid rgba(245, 240, 235, 0.6);
+  border-radius: var(--radius-2xl);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-diffusion);
+  transition: box-shadow 0.3s var(--ease-premium);
+}
+
+/* Model Section - No Border/Background (Clean Layout) */
+.model-redesign-section-no-border {
+  /* Remove all card styling */
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+
+  /* Xoá khoảng trống 2 bên (padding của main-body là 16px) */
+  margin-top: calc(-1 * var(--space-4));
+  margin-left: calc(-1 * var(--space-4));
+  margin-right: calc(-1 * var(--space-4));
+  margin-bottom: var(--space-4);
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.section-header h3 {
+  font-family: var(--font-family-heading);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--color-foreground);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* Ngăn text overflow và xuống dòng không mong muốn */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+
+.section-header h3 svg {
+  width: 16px;
+  height: 16px;
+  stroke: var(--color-primary-dark);
+  stroke-width: 2;
+}
+
+.section-action {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-primary-dark);
+  background: none;
+  border: none;
+  cursor: pointer;
+  transition: var(--transition-base);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.section-action:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+

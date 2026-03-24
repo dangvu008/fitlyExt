@@ -25,15 +25,15 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { 
-  getPredictionStatus, 
+import {
+  getPredictionStatus,
   cancelPrediction,
   extractOutputUrl,
-  type PredictionResponse 
+  type PredictionResponse
 } from '../lib/replicate_client.ts'
-import { 
-  handleTryOnError, 
-  createErrorResponse 
+import {
+  handleTryOnError,
+  createErrorResponse
 } from '../lib/error_handler.ts'
 import { retryReplicateCall } from '../lib/retry_helper.ts'
 
@@ -46,13 +46,7 @@ interface GetStatusResponse {
   completed_at?: string
 }
 
-/**
- * CORS headers
- */
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
+import { createCorsHeaders } from '../lib/security_headers.ts'
 
 /**
  * Timeout threshold: 60 seconds
@@ -60,6 +54,9 @@ const corsHeaders = {
 const TIMEOUT_THRESHOLD_MS = 60 * 1000
 
 serve(async (req: Request) => {
+  const origin = req.headers.get('Origin');
+  const corsHeaders = createCorsHeaders(origin);
+
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })

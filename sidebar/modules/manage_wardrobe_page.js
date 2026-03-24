@@ -1,29 +1,35 @@
 /**
  * File: manage_wardrobe_page.js
- * Purpose: Logic cho trang Wardrobe - filter, sort, render grid quần áo đã lưu
+ * Purpose: Logic cho trang Wardrobe thống nhất — Quần áo + Outfits + Yêu thích + Thùng rác
  * Layer: Presentation
  *
- * Input: state.recentClothing, wardrobeState (category, search, sort)
- * Output: DOM wardrobe-section hiển thị grid quần áo
+ * Input: state.recentClothing, wardrobeState (category, search, sort, activeTab)
+ * Output: DOM wardrobe-section hiển thị grid quần áo hoặc outfits
  *
  * Flow:
- * 1. initWardrobe → setup event listeners (open/close/search/category/sort)
- * 2. openWardrobe → hide mainContent, show wardrobeSection, renderWardrobeGrid
- * 3. renderWardrobeGrid → filter + sort state.recentClothing → render HTML
- * 4. setupWardrobeGridDelegation → event delegation cho action buttons
+ * 1. initWardrobe → setup event listeners (open/close/search/category/sort/tabs)
+ * 2. openWardrobe(tab?) → hide mainContent, show wardrobeSection, switch to tab
+ * 3. switchWardrobeTab → toggle clothing grid vs outfits grid
+ * 4. renderWardrobeGrid → filter + sort state.recentClothing → render clothing HTML
+ * 5. setupWardrobeGridDelegation → event delegation cho action buttons
  */
 
 let wardrobeState = {
     category: 'all',
     search: '',
-    sort: 'newest'
+    sort: 'newest',
+    activeTab: 'clothing' // clothing | outfits
 };
+
+// Track visibility state before opening wardrobe
+let wasInlineResultVisible_w = false;
+let wasCreatedOutfitsVisible_w = false;
 
 function initWardrobe() {
     const openBtn = document.getElementById('open-wardrobe-btn');
     const closeBtn = document.getElementById('close-wardrobe-btn');
 
-    if (openBtn) openBtn.addEventListener('click', openWardrobe);
+    if (openBtn) openBtn.addEventListener('click', () => openWardrobe());
     if (closeBtn) closeBtn.addEventListener('click', closeWardrobe);
 
     const searchInput = document.getElementById('wardrobe-search');
@@ -33,7 +39,9 @@ function initWardrobe() {
         searchInput.addEventListener('input', (e) => {
             wardrobeState.search = e.target.value.toLowerCase().trim();
             clearSearchBtn?.classList.toggle('hidden', !wardrobeState.search);
-            renderWardrobeGrid();
+            if (wardrobeState.activeTab === 'clothing') {
+                renderWardrobeGrid();
+            }
         });
     }
 
@@ -43,7 +51,9 @@ function initWardrobe() {
                 searchInput.value = '';
                 wardrobeState.search = '';
                 clearSearchBtn.classList.add('hidden');
-                renderWardrobeGrid();
+                if (wardrobeState.activeTab === 'clothing') {
+                    renderWardrobeGrid();
+                }
             }
         });
     }
@@ -67,28 +77,133 @@ function initWardrobe() {
                 icon.style.transform = wardrobeState.sort === 'oldest' ? 'rotate(180deg)' : 'rotate(0deg)';
                 icon.style.transition = 'transform 0.3s ease';
             }
-            renderWardrobeGrid();
+            if (wardrobeState.activeTab === 'clothing') {
+                renderWardrobeGrid();
+            }
         });
     }
+
+    // Setup top-level tab switching
+    initWardrobeTabs();
 
     setupWardrobeGridDelegation();
 }
 
-async function openWardrobe() {
-    const mainContent = document.getElementById('main-content');
-    const wardrobeSection = document.getElementById('wardrobe-section');
+/**
+ * Initialize top-level wardrobe tabs: Quần áo / Outfits / Yêu thích / Thùng rác
+ */
+function initWardrobeTabs() {
+    const tabs = document.querySelectorAll('.wardrobe-seg-btn');
+    tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+            const tabName = tab.dataset.wtab;
+            switchWardrobeTab(tabName);
+        });
+    });
 
-    if (mainContent) mainContent.classList.add('hidden');
-    if (wardrobeSection) {
-        wardrobeSection.classList.remove('hidden');
+    // Setup outfit sub-filter pills
+    initOutfitSubFilters();
+}
 
-        // loadRecentClothing() đã merge cả local + Supabase wardrobe items (nếu đã đăng nhập)
+/**
+ * Initialize outfit sub-filter pills (Tất cả / Yêu thích / Thùng rác)
+ */
+function initOutfitSubFilters() {
+    const pills = document.querySelectorAll('.ao-stat-item');
+    pills.forEach(pill => {
+        pill.addEventListener('click', async () => {
+            pills.forEach(p => p.classList.remove('active'));
+            pill.classList.add('active');
+            const filter = pill.dataset.ofilter;
+            // Map to all-outfits tab name
+            const outfitTab = filter === 'all' ? 'all' : filter;
+            if (window.switchAllOutfitsTab) {
+                await switchAllOutfitsTab(outfitTab);
+            }
+        });
+    });
+}
+
+/**
+ * Switch between wardrobe tabs
+ * @param {'clothing'|'outfits'|'favorites'|'deleted'} tab
+ */
+async function switchWardrobeTab(tab) {
+    wardrobeState.activeTab = tab;
+
+    // Update segmented control UI
+    const tabs = document.querySelectorAll('.wardrobe-seg-btn');
+    tabs.forEach(t => {
+        t.classList.toggle('active', t.dataset.wtab === tab);
+    });
+
+    const wardrobeGrid = document.getElementById('wardrobe-grid');
+    const outfitsContainer = document.getElementById('wardrobe-outfits-container');
+    const categoryTabs = document.getElementById('wardrobe-categories');
+    const wardrobeTools = document.getElementById('wardrobe-tools');
+    const emptyState = document.getElementById('wardrobe-empty');
+    const uploadBtn = document.getElementById('wardrobe-upload-btn');
+
+    if (tab === 'clothing') {
+        // Show clothing grid + category tabs + search/sort
+        wardrobeGrid?.classList.remove('hidden');
+        outfitsContainer?.classList.add('hidden');
+        categoryTabs?.classList.remove('hidden');
+        wardrobeTools?.classList.remove('hidden');
+        emptyState?.classList.add('hidden');
+        if (uploadBtn) uploadBtn.style.display = '';
+
         await loadRecentClothing();
-
         const countEl = document.getElementById('wardrobe-total-count');
         if (countEl) countEl.textContent = t('wardrobe_item_count', { count: state.recentClothing.length });
         renderWardrobeGrid();
-        renderQuickWardrobeCarousel();
+    } else {
+        // Show outfits grid, hide clothing-specific UI
+        wardrobeGrid?.classList.add('hidden');
+        outfitsContainer?.classList.remove('hidden');
+        categoryTabs?.classList.add('hidden');
+        wardrobeTools?.classList.add('hidden');
+        emptyState?.classList.add('hidden');
+        if (uploadBtn) uploadBtn.style.display = 'none';
+
+        // Reset sub-filter pills to "Tất cả"
+        const pills = document.querySelectorAll('.ao-stat-item');
+        pills.forEach(p => p.classList.toggle('active', p.dataset.ofilter === 'all'));
+
+        // Load and render outfits
+        if (window.initOutfitsView) {
+            await initOutfitsView();
+        } else if (window.loadAllOutfitsData && window.renderAllOutfitsGrid) {
+            await loadAllOutfitsData();
+            renderAllOutfitsGrid();
+        }
+    }
+}
+
+async function openWardrobe(tab) {
+    const mainContent = document.getElementById('main-content');
+    const wardrobeSection = document.getElementById('wardrobe-section');
+
+    // Save visibility state before hiding
+    const inlineResultEl = document.getElementById('inline-result-section');
+    const createdOutfitsEl = document.getElementById('created-outfits-list-section');
+    wasInlineResultVisible_w = inlineResultEl ? !inlineResultEl.classList.contains('hidden') : false;
+    wasCreatedOutfitsVisible_w = createdOutfitsEl ? !createdOutfitsEl.classList.contains('hidden') : false;
+
+    if (mainContent) mainContent.classList.add('hidden');
+    if (inlineResultEl) inlineResultEl.classList.add('hidden');
+    if (createdOutfitsEl) createdOutfitsEl.classList.add('hidden');
+
+    if (wardrobeSection) {
+        wardrobeSection.classList.remove('hidden');
+
+        // Switch to requested tab (or default 'clothing')
+        const targetTab = tab || 'clothing';
+        await switchWardrobeTab(targetTab);
+
+        if (targetTab === 'clothing') {
+            renderQuickWardrobeCarousel();
+        }
     }
 }
 
@@ -97,6 +212,14 @@ function closeWardrobe() {
     const wardrobeSection = document.getElementById('wardrobe-section');
     if (wardrobeSection) wardrobeSection.classList.add('hidden');
     if (mainContent) mainContent.classList.remove('hidden');
+
+    // Restore previously visible sections
+    if (wasInlineResultVisible_w) {
+        document.getElementById('inline-result-section')?.classList.remove('hidden');
+    }
+    if (wasCreatedOutfitsVisible_w) {
+        document.getElementById('created-outfits-list-section')?.classList.remove('hidden');
+    }
 }
 
 /**
@@ -258,11 +381,18 @@ function renderWardrobeGrid() {
             ? hiddenClothingIds.has(itemKey)
             : false;
 
+        // Không render nếu là sample item bị xóa
+        if (item.isSample && isHidden) return '';
+
+        const isSample = item.isSample;
+
         return `
             <div class="clothing-history-item ${isSelected ? 'selected' : ''} ${isHidden ? 'item-hidden' : ''}" title="${isHidden ? 'Đang ẩn - Click 👁 để hiện lại' : (isSelected ? t('currently_selected') : t('clothing_history.select_tooltip'))}">
                 <img src="${item.imageUrl}" alt="Clothing" loading="lazy" data-cache-key="${item.cachedKey || item.id || ''}">
-                <div class="thumbnail-overlay"><span class="thumbnail-label">${poseLabel}</span></div>
-                ${isSelected ? '<div class="status-dot"></div>' : ''}
+                <div class="thumbnail-overlay">
+                    <span class="thumbnail-label">${poseLabel}</span>
+                    ${isSample ? `<span class="clothing-badge sample-badge" style="background:var(--color-primary); color:white; padding:2px 4px; border-radius:4px; font-size:10px; margin-left:4px; line-height:1;">Mẫu</span>` : ''}
+                </div>
                 <div class="clothing-item-actions">
                     ${!isHidden ? `<button class="clothing-action-btn" data-action="quick-try" data-url="${item.imageUrl}" data-source-url="${item.sourceUrl || ''}" data-item-id="${item.id || ''}" title="${t('try_on_button.try_now')}">
                         <span class="material-symbols-outlined">auto_fix_high</span>
@@ -352,7 +482,7 @@ async function deleteClothingFromWardrobe(id, url) {
 
     // STEP 1: Xoá từ Supabase DB nếu item có UUID id (không phải local-only)
     // Guard: id phải tồn tại, không rỗng, không phải "undefined" (string), và không phải local prefix
-    if (id && id !== 'undefined' && !id.startsWith('clothing-') && !id.startsWith('wardrobe-')) {
+    if (id && id !== 'undefined' && !id.startsWith('clothing-') && !id.startsWith('wardrobe-') && !id.startsWith('sample-')) {
         try {
             const delRes = await chrome.runtime.sendMessage({
                 type: 'DELETE_WARDROBE_ITEM',
@@ -364,6 +494,12 @@ async function deleteClothingFromWardrobe(id, url) {
             }
         } catch (dbErr) {
             console.warn('[Fitly] DB delete exception:', dbErr.message);
+        }
+    }
+
+    if (id && id.startsWith('sample-')) {
+        if (typeof toggleHideClothingItem === 'function') {
+            await toggleHideClothingItem(id, url);
         }
     }
 
@@ -409,3 +545,4 @@ window.setupWardrobeGridDelegation = setupWardrobeGridDelegation;
 window.quickTryClothingFromWardrobe = quickTryClothingFromWardrobe;
 window.deleteClothingFromWardrobe = deleteClothingFromWardrobe;
 window.renderQuickWardrobeCarousel = renderQuickWardrobeCarousel;
+window.switchWardrobeTab = switchWardrobeTab;

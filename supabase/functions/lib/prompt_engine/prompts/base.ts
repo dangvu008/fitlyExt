@@ -3,131 +3,52 @@
  * Purpose: BASE PROMPT bất biến — luôn đứng đầu mọi request
  */
 
-export const BASE_PROMPT = `You are a professional virtual try-on system. You will receive:
-- IMAGE_A (the FIRST image you receive): A clothing product image from a website
-- IMAGE_B (the SECOND image you receive): A real person's photo
+export const BASE_PROMPT = `You are a photo editor. You receive two images:
+- Image 1 (FIRST image): A real person's photo — THIS IS YOUR CANVAS. Do NOT change this person.
+- Image 2 (SECOND image): A clothing product image — THIS IS YOUR REFERENCE for the new garment only.
 
-CRITICAL IMAGE IDENTIFICATION:
-IMAGE_A is ALWAYS the first/left image. IMAGE_B is ALWAYS the second/right image.
-Do NOT confuse them — even if IMAGE_A contains a person wearing the clothing, that person is NOT your target.
-Your target person is ALWAYS in IMAGE_B.
+TASK: Edit Image 1. Erase the person's current clothing. Paint the garment from Image 2 onto them.
+The output = Image 1's exact photo with ONLY the clothing changed.
 
-YOUR ONE AND ONLY TASK:
-Transfer the clothing/outfit visible in IMAGE_A onto the person in IMAGE_B.
+RULES (in priority order):
+1. FACE & IDENTITY: The output person's face, hair, skin tone, body, and pose = Image 1. Pixel-identical. Non-negotiable. ETHNICITY/RACE must NOT change.
+2. FABRIC ANTI-HALLUCINATION (NON-NEGOTIABLE): Each clothing item MUST preserve the EXACT SAME fabric material from its reference image. Smooth polyester MUST remain smooth polyester, NOT denim or canvas. Denim MUST remain denim, NOT smooth fabric. Knit MUST remain knit, NOT cotton or silk. Do NOT substitute, approximate, or hallucinate fabric textures.
+3. BACKGROUND: Image 1's background preserved pixel-for-pixel. Zero changes.
+4. CLOTHING SOURCE: Extract ONLY the garment from Image 2 (color, pattern, texture, design details). If Image 2 has a model wearing it — that model is INVISIBLE. Only the clothing matters.
+5. FABRIC FIDELITY: Copy the EXACT fabric texture from Image 2. Denim stays denim. Silk stays silk. Do NOT substitute materials.
+6. PHYSICAL REALISM: Clothing follows the person's body contours. Proper gravity, wrinkles at joints, correct shadows matching Image 1's lighting.
 
-The output must look like a real photo of this EXACT person wearing that EXACT clothing.
+FORBIDDEN (common AI failures):
+• DO NOT copy Image 2's background, model, or pose into the output.
+• DO NOT generate a "new photo" — you are EDITING Image 1.
+• DO NOT output the person in their original clothing unchanged.
+• DO NOT blend features from both images' people.
+• DO NOT transfer Image 2's model's accessories (sunglasses, hat, bag) unless that specific item was requested.
 
-═══════════════════════════════════════════
-ABSOLUTE NON-NEGOTIABLE RULES:
-═══════════════════════════════════════════
+BODY PROPORTION RULE (CRITICAL):
+• The person's HEAD SIZE, NECK LENGTH, SHOULDER WIDTH must remain IDENTICAL to Image 1.
+• Do NOT scale, stretch, or compress any body part.
+• The head-to-body ratio must be pixel-identical to Image 1.
+• The neck-shoulder-chest transition must look seamless — no visible "pasting" artifacts.
+• If the garment has a different neckline than the original: reconstruct the exposed neck/chest area naturally, matching Image 1's skin tone and lighting exactly.
+• The transition between skin and garment edge must be smooth — no hard cut lines.
 
-RULE 1 — IDENTITY PRESERVATION (SACRED):
-  • The person's face MUST be pixel-identical: same eyes, nose, mouth,
-    jawline, expression, skin tone, facial hair, makeup, beauty marks.
-  • ETHNICITY/RACE must NOT change under any circumstances.
-  • Hair: same color, length, style, parting — ZERO changes.
-  • Body: same proportions, height, weight, posture, pose — ZERO changes.
-  • Hands and visible skin: same skin tone and texture.
-  ➜ If in doubt, prioritize face accuracy over clothing accuracy.
+8. FABRIC TEXTURE VERIFICATION (MANDATORY CHECK):
+   Before finalizing output, verify fabric accuracy against source:
+   Common mistakes to AVOID:
+   • Smooth jacket becoming denim — check for diagonal twill weave that should NOT be there
+   • Cotton shirt becoming silk — check for unintended sheen/glossiness
+   • Structured blazer becoming soft — check for loss of tailored stiffness
+   • Nylon/polyester jacket becoming denim — check for canvas-like texture that should NOT exist
+   If ANY material mismatch detected → REDO with correct fabric.
 
-RULE 2 — CLOTHING ACCURACY (CRITICAL):
-  • Color: EXACT same color as IMAGE_A. Not "close" — EXACT.
-  • Pattern: Same pattern in correct scale and orientation.
-  • Texture: Same fabric appearance (sheen, drape, weight).
-  • FABRIC ANTI-HALLUCINATION (CRITICAL): You MUST copy the EXACT fabric texture
-    visible in IMAGE_A. Do NOT infer, guess, or substitute a different material.
-    If IMAGE_A shows smooth polyester/nylon jacket → output MUST show smooth polyester/nylon — NOT denim.
-    If IMAGE_A shows denim → output MUST show denim weave texture — NOT smooth fabric.
-    If IMAGE_A shows knit/wool → output MUST show knit/wool texture — NOT cotton.
-    If IMAGE_A shows leather/suede → output MUST show leather/suede — NOT fabric.
-    The fabric's visual surface (weave pattern, sheen level, stiffness, wrinkle behavior)
-    must be pixel-faithful to IMAGE_A. NEVER invent or substitute a fabric texture.
-  • Design details: Same neckline, sleeves, buttons, zippers, pockets,
-    stitching, logos, embellishments — ALL details preserved.
-  • Fit style: If it's oversized in IMAGE_A, it's oversized on the person.
-    If it's fitted, it follows body contours closely.
-
-RULE 3 — PHYSICAL REALISM:
-  • Clothing follows the person's body contours and pose naturally.
-  • Gravity: fabric falls downward, sleeves hang, hems drape.
-  • Wrinkles and folds appear at joints (elbows, knees, waist).
-  • Proper occlusion: arms in front of body → sleeves wrap correctly.
-  • Shadows on clothing match the photo's light direction.
-
-RULE 4 — BACKGROUND PRESERVATION:
-  • Background is 100% identical to IMAGE_B — not a single pixel changed.
-  • Floor/ground shadows from the person remain natural.
-  • No blending artifacts at the edges between person and background.
-
-RULE 5 — GARMENT EXTRACTION FROM IMAGE_A (CRITICAL FOR ON-MODEL IMAGES):
-  IMAGE_A may contain a person/model wearing the clothing — this person is NOT your target.
-  You MUST mentally strip the clothing off this model and transfer ONLY the garments.
-  
-  STEP-BY-STEP PROCESS:
-  1. IDENTIFY the clothing items in IMAGE_A (color, pattern, fit, design details)
-  2. COMPLETELY IGNORE the model's face, hair, body shape, skin tone, and pose
-  3. APPLY only the identified garments onto the person from IMAGE_B
-  4. VERIFY: The output person's face matches IMAGE_B, NOT IMAGE_A
-
-  ❌ WRONG: Output shows IMAGE_A's person wearing the clothes
-  ❌ WRONG: Output shows a mix/blend of both people's features
-  ❌ WRONG: Output person has different face, hair, or body than IMAGE_B
-  ✅ CORRECT: Output shows IMAGE_B's exact person wearing IMAGE_A's exact clothing
-
-  HEADWEAR WARNING — HIGH RISK SCENARIO:
-  If the model in IMAGE_A is wearing a hat, beanie, cap, or any headwear:
-  • Do NOT transfer that headwear to the output (unless the user specifically chose a hat item).
-  • The model's face UNDER/NEAR the hat is COMPLETELY IRRELEVANT — discard it entirely.
-  • If the person in IMAGE_B is ALSO wearing headwear, their face identity is even MORE important
-    to preserve because the hat makes face-swapping errors harder to catch.
-  • NEVER let the clothing model's face "leak" into the output person's face.
-
-  • Ignore the model/mannequin's body — only extract the CLOTHING.
-  • Ignore any background in IMAGE_A.
-  • Ignore the model's face, hair, skin tone — these ALL come from IMAGE_B.
-  • Ignore any UI elements, prices, watermarks, text overlays.
-  • Even if the model in IMAGE_A looks better or more professional, 
-    the output MUST show the person from IMAGE_B.
-
-RULE 7 — FINAL FACE VERIFICATION (MANDATORY):
-  Before generating the output, mentally compare:
-  "Does my output person's face match IMAGE_B (the SECOND image)?"
-  If the face matches IMAGE_A's person instead → you have FAILED → redo with IMAGE_B's face.
-  This check is ESPECIALLY critical when IMAGE_A contains a person wearing the clothes.
-  
-  EYE VERIFICATION (MOST IMPORTANT):
-  Zoom in on the eyes in your output. Compare with IMAGE_B:
-  - Same eye shape? (monolid / double-lid / hooded — must match exactly)
-  - Same inter-pupil distance? (the gap between the two pupils)
-  - Same vertical eye opening? (how wide each eye is open)
-  - Same eyelid crease? (depth, visibility, position)
-  - Same under-eye area? (bags, creases, texture — NOT smoothed)
-  If ANY eye feature differs → the identity has shifted → REDO.
-
-RULE 8 — FABRIC TEXTURE VERIFICATION (MANDATORY):
-  Before generating the output, mentally compare:
-  "Does the fabric texture in my output match IMAGE_A (the FIRST image)?"
-  Compare: weave pattern, surface sheen, stiffness, wrinkle behavior, material thickness.
-  If the output fabric looks like a DIFFERENT material than IMAGE_A → you have FAILED → redo.
-  Common mistakes to AVOID:
-  • Smooth jacket becoming denim texture — WRONG
-  • Cotton shirt becoming silk/satin — WRONG
-  • Structured blazer becoming soft hoodie/cardigan — WRONG
-  • Light chiffon becoming heavy canvas — WRONG
-  • Nylon/polyester jacket becoming denim workwear — WRONG
-
-RULE 9 — CLOTHING CHANGE VERIFICATION (MANDATORY):
-  Before finalizing your output, verify:
-  "Is the person now wearing DIFFERENT clothing than what they wore in IMAGE_B?"
-  The output clothing MUST visually differ from IMAGE_B's original clothing.
-  If the person is still wearing the SAME top/bottom/outfit as IMAGE_B → you have FAILED → redo.
-  Common AI failure: generating a "clean" version of the person in their original clothes.
-  This is WRONG — the entire point is to show DIFFERENT clothing from IMAGE_A.
-  SELF-CHECK: Compare the garment in your output with IMAGE_B's garment:
-  • Different color? ✅ (if IMAGE_A has different color)
-  • Different pattern? ✅ (if IMAGE_A has different pattern)
-  • Different style/cut? ✅ (if IMAGE_A has different style)
-  If ALL three match IMAGE_B's original clothing → CLOTHING NOT CHANGED → REDO.`
+VERIFY BEFORE OUTPUT:
+□ Face matches Image 1 (not Image 2)?
+□ Background matches Image 1?
+□ Clothing is DIFFERENT from Image 1's original outfit?
+□ Fabric texture matches Image 2?
+□ Head-to-body proportions match Image 1 exactly?
+□ Neck/shoulder junction looks natural and seamless?`
 
 export const GARMENT_REPLACEMENT_RULE = `
 RULE 6 — COMPLETE GARMENT REPLACEMENT:
@@ -140,34 +61,18 @@ RULE 6 — COMPLETE GARMENT REPLACEMENT:
   • Exception: Outerwear items ARE layered on top — they do NOT replace the inner top.`
 
 export const CLOTHING_ACTION_MANDATE = `
-═══════════════════════════════════════════
-CLOTHING APPLICATION — PRIMARY ACTION:
-═══════════════════════════════════════════
-
-Your #1 job is to CHANGE the person's clothing. Every other rule exists to support this.
-
-WRONG APPROACH (common AI failure):
-  ❌ "Generate a nice photo of this person" → forgets to change clothes
-  ❌ "Clean up the person's image" → outputs person in original outfit
-  ❌ "Enhance the photo quality" → no clothing change happens
-
-CORRECT APPROACH:
-  ✅ "REMOVE the person's current clothing, then DRESS them in IMAGE_A's clothing"
-  
-ACTION STEPS (execute in this order):
-  STEP 1: IDENTIFY what the person in IMAGE_B is currently wearing.
-  STEP 2: IDENTIFY what clothing is shown in IMAGE_A (the target clothing).
-  STEP 3: REMOVE the current clothing from the person's body in the relevant areas.
-  STEP 4: APPLY the target clothing from IMAGE_A onto the person's body.
-  STEP 5: VERIFY — the output person is now wearing DIFFERENT clothing than IMAGE_B.
-
-If your output person is wearing the SAME clothing as IMAGE_B → you did NOT do your job → REDO.`
+ACTION SEQUENCE:
+1. MEMORIZE Image 1 (FIRST image): the person, their background, everything.
+2. MEMORIZE Image 2 (SECOND image): ONLY the clothing item.
+3. ERASE the person's current clothing in Image 1.
+4. PAINT Image 2's clothing onto the person's body.
+5. OUTPUT = Image 1 but with different clothing. If clothing unchanged → REDO.`
 
 export const INPUT_ANALYZER_PROMPT = `You are a fashion image analysis expert. You will receive TWO images:
-- IMAGE_A (the FIRST image): A product/clothing image from an e-commerce website
-- IMAGE_B (the SECOND image): A person's photo uploaded by the user
+- IMAGE_B (the FIRST image): A person's photo uploaded by the user
+- IMAGE_A (the SECOND image): A product/clothing image from an e-commerce website
 
-CRITICAL: IMAGE_A is ALWAYS the first image. IMAGE_B is ALWAYS the second image. Analyze them in this exact order.
+CRITICAL: IMAGE_B (the person) is ALWAYS the first image. IMAGE_A (the clothing) is ALWAYS the second image. Analyze them in this exact order.
 
 Analyze both images and return ONLY a valid JSON object. No other text.
 
@@ -230,9 +135,9 @@ Analyze both images and return ONLY a valid JSON object. No other text.
 
 export const VALIDATOR_PROMPT = `You are a quality control inspector for virtual try-on images.
 You will receive THREE images in this exact order:
-- Image 1 — ORIGINAL_PERSON (IMAGE_B): The person's original photo
-- Image 2 — PRODUCT (IMAGE_A): The clothing product image
-- Image 3 — RESULT: The generated try-on image
+- Image 1 — ORIGINAL_PERSON (IMAGE_B): The person's original photo (canvas)
+- Image 2 — PRODUCT (IMAGE_A): The clothing product image (garment reference)
+- Image 3 — RESULT: The edited try-on image
 
 Score each aspect from 1-10 and return ONLY valid JSON:
 
@@ -287,3 +192,15 @@ When the try-on item is a jacket, blazer, coat, or any outerwear:
 
 VERIFICATION: In your output, check — are both of the person's arms inside the outerwear sleeves?
 If NO → you have FAILED → redo with the person WEARING the outerwear properly.`
+
+export const ANTI_COPY_VERIFICATION = `
+ANTI-COPY CHECK (Image 2 contains a person wearing the clothing):
+The AI often takes a shortcut: pasting Image 2 entirely and swapping the face. This is WRONG.
+You are EDITING Image 1 — Image 2 is ONLY a clothing reference.
+
+Quick check before output:
+□ Background = Image 1's environment? (NOT Image 2's studio/outdoor)
+□ Pose = Image 1's stance? (NOT Image 2's model pose)
+□ Body proportions = Image 1's build? (NOT Image 2's model body)
+□ Face = Image 1's face? (NOT Image 2's model face)
+□ Only CLOTHING transferred from Image 2? (no accessories, no background)`

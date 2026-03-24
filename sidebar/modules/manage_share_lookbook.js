@@ -87,12 +87,10 @@ function renderLookbookImages() {
     if (!container) return;
 
     container.innerHTML = lookbookSlots.map((result, index) => {
-        const label = `OPTION ${String.fromCharCode(65 + index)}`;
         return `
             <div class="lookbook-image-wrapper" data-slot="${index}">
-                <img src="${result.imageUrl}" class="lookbook-image" alt="Outfit ${label}" 
+                <img src="${result.imageUrl}" class="lookbook-image" alt="Outfit" 
                      onerror="if(window.fixBrokenImage) fixBrokenImage(this)">
-                <div class="lookbook-option-label">${label}</div>
                 <button class="lookbook-change-btn" data-slot="${index}" 
                         title="${t('lookbook.change_outfit') || 'Change'}">
                     <span class="material-symbols-outlined">swap_horiz</span>
@@ -505,7 +503,26 @@ function setupShareLookbookEvents() {
     document.getElementById('close-share-btn')?.addEventListener('click', closeShareLookbook);
 
     // Share button (from gallery)
-    document.getElementById('share-friends-btn')?.addEventListener('click', openShareLookbook);
+    document.getElementById('share-friends-btn')?.addEventListener('click', () => {
+        if(window.openLookbookEditorV2) {
+            
+            // Collect selected results
+            let selectedResults = [];
+            if (state.selectedResultIds?.length > 0) {
+                selectedResults = state.results.filter(r => state.selectedResultIds.includes(r.id));
+            } else if (state.currentResultId) {
+                const current = state.results.find(r => r.id === state.currentResultId);
+                if (current) selectedResults = [current];
+            }
+            if (selectedResults.length === 0 && state.results.length > 0) {
+                selectedResults = state.results.slice(0, Math.min(2, state.results.length));
+            }
+
+            window.openLookbookEditorV2(selectedResults);
+        } else {
+            openShareLookbook();
+        }
+    });
 
     // Social share buttons
     document.querySelectorAll('.social-item').forEach(btn => {
@@ -532,6 +549,9 @@ function setupShareLookbookEvents() {
             closeOutfitPicker();
         }
     });
+
+    // Close picker button (MV3 CSP blocks inline onclick)
+    document.getElementById('lookbook-picker-close-btn')?.addEventListener('click', closeOutfitPicker);
 }
 
 // Init after DOM ready

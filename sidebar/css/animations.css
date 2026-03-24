@@ -1,0 +1,247 @@
+/* ===========================================
+   PREMIUM ANIMATIONS — Taste-Skill Upgrades
+   =========================================== */
+
+/* Breathing animation for empty state placeholders */
+@keyframes placeholderBreath {
+  0%, 100% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+}
+
+/* Staggered fade-in for list items */
+@keyframes staggerFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Premium shimmer for loading states */
+@keyframes shimmerSlide {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+/* Dashed border rotation animation for empty upload areas */
+@keyframes dashedBorderSpin {
+  0% {
+    border-color: #d7ccc8;
+  }
+  50% {
+    border-color: #bcaaa4;
+  }
+  100% {
+    border-color: #d7ccc8;
+  }
+}
+
+/* Smooth section entrance */
+@keyframes sectionEntrance {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Apply stagger to main-body direct children */
+.main-body > .section,
+.main-body > .mix-match-wrapper,
+.main-body > .inline-result-section {
+  animation: sectionEntrance 0.5s var(--ease-out-expo) both;
+}
+
+.main-body > :nth-child(1) { animation-delay: 0.05s; }
+.main-body > :nth-child(2) { animation-delay: 0.12s; }
+.main-body > :nth-child(3) { animation-delay: 0.2s; }
+.main-body > :nth-child(4) { animation-delay: 0.28s; }
+.main-body > :nth-child(5) { animation-delay: 0.36s; }
+
+/* Stagger for category tab items */
+.category-tabs .cat-tab {
+  animation: staggerFadeIn 0.3s var(--ease-out-expo) both;
+}
+.category-tabs .cat-tab:nth-child(1) { animation-delay: 0.05s; }
+.category-tabs .cat-tab:nth-child(2) { animation-delay: 0.1s; }
+.category-tabs .cat-tab:nth-child(3) { animation-delay: 0.15s; }
+.category-tabs .cat-tab:nth-child(4) { animation-delay: 0.2s; }
+.category-tabs .cat-tab:nth-child(5) { animation-delay: 0.25s; }
+
+/* Premium shimmer utility for loading states */
+.shimmer-loading {
+  background: linear-gradient(
+    90deg,
+    rgba(245, 240, 235, 0) 0%,
+    rgba(245, 240, 235, 0.6) 50%,
+    rgba(245, 240, 235, 0) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmerSlide 1.8s ease-in-out infinite;
+}
+
+/* Empty icon circle subtle pulse */
+.empty-icon-circle.minimal {
+  animation: placeholderBreath 3s ease-in-out infinite;
+}
+
+/* Model upload area: animated dashed border on hover */
+.image-container.model-container:not(.has-image):hover {
+  animation: dashedBorderSpin 2s ease-in-out infinite;
+}
+
+/* Main action buttons smooth entrance */
+.main-action-btn {
+  transition: all 0.25s var(--ease-premium);
+}
+
+/* Satisfaction bar entrance */
+.satisfaction-bar:not(.hidden) {
+  animation: sectionEntrance 0.35s var(--ease-out-expo) both;
+}
+
+/* Profile menu items stagger */
+.profile-menu-items .profile-menu-item {
+  animation: staggerFadeIn 0.25s var(--ease-out-expo) both;
+}
+.profile-menu-items .profile-menu-item:nth-child(1) { animation-delay: 0.03s; }
+.profile-menu-items .profile-menu-item:nth-child(2) { animation-delay: 0.06s; }
+.profile-menu-items .profile-menu-item:nth-child(3) { animation-delay: 0.09s; }
+.profile-menu-items .profile-menu-item:nth-child(4) { animation-delay: 0.12s; }
+.profile-menu-items .profile-menu-item:nth-child(5) { animation-delay: 0.15s; }
+.profile-menu-items .profile-menu-item:nth-child(6) { animation-delay: 0.18s; }
+
+/* Gems panel entrance */
+.gems-panel:not(.hidden) {
+  animation: sectionEntrance 0.4s var(--ease-out-expo) both;
+}
+
+/* ===========================================
+   IMPECCABLE: REDUCED MOTION — WCAG Accessibility
+   ~35% of adults over 40 have vestibular disorders
+   =========================================== */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ===========================================
+   IMPECCABLE: ACTIVE STATES — Tactile Feedback
+   Every interactive surface should feel responsive
+   =========================================== */
+.btn-primary:active,
+.try-on-pill-btn:active {
+  transform: scale(0.97);
+  transition-duration: 0.05s;
+}
+
+.main-action-btn:active {
+  transform: scale(0.96) translateY(0);
+  transition-duration: 0.05s;
+}
+
+.profile-menu-item:active {
+  background: oklch(90% 0.01 50);
+  transition-duration: 0.05s;
+}
+
+.cat-tab:active {
+  transform: scale(0.97);
+  transition-duration: 0.05s;
+}
+
+.social-btn:active {
+  transform: scale(0.97);
+  transition-duration: 0.05s;
+}
+
+.result-action-btn:active {
+  transform: scale(0.92);
+  transition-duration: 0.05s;
+}
+
+.edit-suggestion-btn:active {
+  transform: scale(0.95);
+  transition-duration: 0.05s;
+}
+
+.satisfaction-btn:active {
+  transform: scale(0.96);
+  transition-duration: 0.05s;
+}
+
+.language-option:active {
+  transform: scale(0.98);
+  transition-duration: 0.05s;
+}
+
+/* ===========================================
+   IMPECCABLE: TOUCH TARGETS — 44px minimum
+   Buttons can look small but need large touch areas
+   =========================================== */
+.close-sidebar-btn::before {
+  content: '';
+  position: absolute;
+  inset: -8px;  /* Expand 28px → 44px */
+}
+
+.tip-dismiss::before {
+  content: '';
+  position: absolute;
+  inset: -11px;  /* Expand 22px → 44px */
+}
+
+.result-action-btn::before {
+  content: '';
+  position: absolute;
+  inset: -6px;  /* Ensure ≥44px touch target */
+}
+
+/* ===========================================
+   IMPECCABLE: MODEL THUMBNAIL STAGGER
+   Entry animation for user model items
+   =========================================== */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.user-model-item {
+  animation: fadeSlideUp 0.3s var(--ease-out-expo) both;
+  animation-delay: calc(var(--i, 0) * var(--stagger-delay));
+}
+
+/* Item carousel stagger */
+.item-carousel > * {
+  animation: fadeSlideUp 0.25s var(--ease-out-expo) both;
+  animation-delay: calc(var(--i, 0) * var(--stagger-delay));
+}
+

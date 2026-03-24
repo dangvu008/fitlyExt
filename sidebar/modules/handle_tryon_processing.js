@@ -74,6 +74,34 @@ async function validateTryOnResult(resultImageUrl) {
     return { valid: false, error: `Ảnh kết quả lỗi: ${validation.error}. Gems sẽ không bị trừ.` };
 }
 
+function getItemTransferMode(item) {
+    const raw = item?.transferMode || item?.transfer_mode;
+    return raw === 'full_outfit' ? 'full_outfit' : 'single_item';
+}
+
+/**
+ * Resolve try-on mode for current selection.
+ * - copy_outfit: default for a single selected reference, matching the
+ *   reference repo's more reliable sandwich flow for one-image try-ons.
+ * - style_items: used when mixing multiple garments in one request.
+ */
+function resolveTryOnModeForSelection(items) {
+    if (!Array.isArray(items) || items.length === 0) {
+        return 'style_items';
+    }
+
+    const hasExplicitFullOutfit = items.some(item => getItemTransferMode(item) === 'full_outfit');
+    if (hasExplicitFullOutfit) {
+        return 'copy_outfit';
+    }
+
+    if (items.length === 1) {
+        return 'copy_outfit';
+    }
+
+    return 'style_items';
+}
+
 async function processTryOn(event) {
     console.log('[DEBUG-TRYON] ========== BẮT ĐẦU PROCESS TRY-ON ==========');
     console.log('[DEBUG-TRYON] Timestamp:', new Date().toISOString());
@@ -92,6 +120,8 @@ async function processTryOn(event) {
         return;
     }
 
+    const useMock = event?.shiftKey;
+
     // Unified confirmation: gem cost + quality warnings + transfer mode — 1 dialog duy nhất
     if (window.deepValidateBeforeTryOn) {
         const qualityCheck = await deepValidateBeforeTryOn(state.selectedItems, {
@@ -101,11 +131,12 @@ async function processTryOn(event) {
         if (!qualityCheck.proceed) return;
     }
 
-    const useMock = event?.shiftKey;
     showLoading(true, useMock ? t('running_simulation') : t('processing'));
     updateProgress(10);
 
     state.tryonProcessing = true;
+    const tryOnMode = resolveTryOnModeForSelection(state.selectedItems);
+    console.log('[DEBUG-TRYON] mode:', tryOnMode);
     console.log('[DEBUG-TRYON] Confirmed by user, starting processing...');
     try {
 
@@ -114,30 +145,78 @@ async function processTryOn(event) {
             if (current < 85) updateProgress(current + Math.random() * 10);
         }, 800);
 
-        const clothingImagesPayload = state.selectedItems.map((item, idx) => ({
-            image: item.imageUrl,
-            category: item.category || 'top',
-            name: item.name || 'Item',
-            image_type: item.imageType || 'unknown',
-            is_primary: idx === 0,
-            sub_category: item.subCategory || undefined,
-            transfer_mode: item.transferMode || undefined // 'full_outfit' | 'single_item' | undefined
+        const clothingImagesPayload = await Promise.all(state.selectedItems.map(async (item, idx) => {
+            let imagePayload = item.imageUrl;
+            
+            // Convert local assets to base64
+            if (imagePayload && imagePayload.startsWith('/assets/')) {
+                try {
+                    const extUrl = chrome.runtime.getURL(imagePayload.substring(1));
+                    const res = await fetch(extUrl);
+                    const blob = await res.blob();
+                    imagePayload = await new Promise((resolve) => {
+                        const reader = new FileReader();
+                        reader.onloadend = () => resolve(reader.result);
+                        reader.readAsDataURL(blob);
+                    });
+                } catch(e) { console.error('Base64 convert error:', e) }
+            } else if (imagePayload?.startsWith('http') && window.fetchImageViaBackground) {
+                try {
+                    const dataUrl = await fetchImageViaBackground(imagePayload, item.sourceUrl || state.clothingSourceUrl || null);
+                    if (dataUrl) imagePayload = dataUrl;
+                } catch (_) { /* keep original URL */ }
+            }
+
+            const requestedTransferMode = getItemTransferMode(item);
+            const finalTransferMode = tryOnMode === 'copy_outfit'
+                ? (idx === 0 ? 'full_outfit' : 'single_item')
+                : requestedTransferMode;
+
+            return {
+                image: imagePayload,
+                category: item.category || 'top',
+                name: item.name || 'Item',
+                image_type: item.imageType || item.image_type || 'unknown',
+                is_primary: item.isPrimary ?? item.is_primary ?? (idx === 0),
+                sub_category: item.subCategory || item.sub_category || undefined,
+                transfer_mode: finalTransferMode
+            };
         }));
+        const primaryClothingImage = clothingImagesPayload.find(i => i.is_primary)?.image || state.clothingImage;
 
         console.log('[DEBUG-TRYON] 📤 Sending PROCESS_TRYON message to background...');
         console.log('[DEBUG-TRYON] clothingImagesPayload:', clothingImagesPayload.length, 'items');
+        
+        // Convert modelImage to base64 if it's a local asset
+        let finalModelImage = state.modelImage;
+        if (finalModelImage && finalModelImage.startsWith('/assets/')) {
+            try {
+                const extUrl = chrome.runtime.getURL(finalModelImage.substring(1));
+                const res = await fetch(extUrl);
+                const blob = await res.blob();
+                finalModelImage = await new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onloadend = () => resolve(reader.result);
+                    reader.readAsDataURL(blob);
+                });
+            } catch(e) { console.error('Base64 convert error:', e) }
+        }
+
         const sendTimestamp = Date.now();
         let response;
         try {
             response = await chrome.runtime.sendMessage({
                 type: 'PROCESS_TRYON',
                 data: {
-                    person_image: state.modelImage,
+                    person_image: finalModelImage,
                     clothing_images: clothingImagesPayload,
-                    clothing_image: state.clothingImage,
+                    clothing_image: primaryClothingImage,
                     source_url: state.clothingSourceUrl,
                     quality: 'standard',
-                    use_mock: useMock
+                    use_mock: useMock,
+                    bypass_cache: true,
+                    provider_preference: 'auto',
+                    tryon_mode: tryOnMode
                 }
             });
         } catch (sendErr) {
@@ -162,6 +241,10 @@ async function processTryOn(event) {
         if (response.success) {
             updateProgress(95);
             if (elements.loadingText) elements.loadingText.textContent = t('checking_image');
+
+            if (response.cached) {
+                console.warn('[DEBUG-TRYON] ⚠️ Backend returned cached result — AI provider may not have been invoked for this request');
+            }
 
             const imageValidation = await validateTryOnResult(response.result_image_url);
 
@@ -190,6 +273,16 @@ async function processTryOn(event) {
             const firstClothingUrl = state.selectedItems?.[0]?.imageUrl || state.clothingImage;
             addResult(response.result_image_url, firstClothingUrl, state.modelImage, null, response.tryon_id || null);
             state.gemsBalance -= response.gems_used || GEM_COST_STANDARD;
+
+            // Save test data for Test Results Panel
+            state._lastTryonModelImage = state.modelImage;
+            state._lastTryonClothingImages = state.selectedItems.map(i => ({ ...i }));
+            state._lastTryonResultImage = response.result_image_url;
+            state._lastTryonPrompt = response.prompt_used || '(Backend không trả về prompt)';
+            state._lastTryonTimestamp = Date.now();
+
+
+
             await loadUserModels();
             await loadRecentClothing();
             updateUI();
@@ -254,3 +347,4 @@ async function processTryOn(event) {
 window.validateImageUrl = validateImageUrl;
 window.validateTryOnResult = validateTryOnResult;
 window.processTryOn = processTryOn;
+window.resolveTryOnModeForSelection = resolveTryOnModeForSelection;

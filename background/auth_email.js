@@ -48,24 +48,23 @@ async function checkEmailOAuthProvider(email) {
  * Output: { success, user, profile } hoặc { success: false, error }
  */
 export async function handleEmailLogin({ email, password } = {}) {
-    console.log('[DEBUG-BG-EMAIL-LOGIN] ========== handleEmailLogin START ==========');
-    console.log('[DEBUG-BG-EMAIL-LOGIN] Timestamp:', new Date().toISOString());
-    console.log('[DEBUG-BG-EMAIL-LOGIN] email:', email);
+    log('[AUTH-EMAIL] handleEmailLogin START');
+    log('[AUTH-EMAIL] Timestamp:', new Date().toISOString());
     try {
         // STEP 1: Validate input
         if (!email || !password) {
-            console.log('[DEBUG-BG-EMAIL-LOGIN] Validation failed: missing email or password');
+            log('[AUTH-EMAIL] Validation failed: missing email or password');
             return { success: false, error: await getT('enter_email_password') };
         }
 
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         if (!emailRegex.test(email)) {
-            console.log('[DEBUG-BG-EMAIL-LOGIN] Validation failed: invalid email format');
+            log('[AUTH-EMAIL] Validation failed: invalid email format');
             return { success: false, error: await getT('invalid_email') };
         }
 
         // STEP 2: Gọi Supabase Auth REST API
-        console.log('[DEBUG-BG-EMAIL-LOGIN] Calling Supabase Auth REST API...');
+        log('[AUTH-EMAIL] Calling Supabase Auth REST API...');
         const apiStart = Date.now();
         const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
             method: 'POST',
@@ -76,7 +75,7 @@ export async function handleEmailLogin({ email, password } = {}) {
             body: JSON.stringify({ email, password }),
         });
         const apiTime = Date.now() - apiStart;
-        console.log('[DEBUG-BG-EMAIL-LOGIN] API response in', apiTime, 'ms | status:', response.status);
+        log('[AUTH-EMAIL] API response in', apiTime, 'ms | status:', response.status);
 
         const data = await response.json();
 
@@ -84,7 +83,7 @@ export async function handleEmailLogin({ email, password } = {}) {
         if (!response.ok || data.error) {
             const errMsg = data.error_description || data.msg || data.error || 'Đăng nhập thất bại.';
             const errCode = data.error_code || data.code || '';
-            console.error('[DEBUG-BG-EMAIL-LOGIN] ❌ Login failed:', { errCode, errMsg, status: response.status });
+            console.error('[AUTH-EMAIL] ❌ Login failed:', { errCode, errMsg, status: response.status });
             // Map lỗi Supabase sang tiếng Việt
             if (errMsg.includes('Invalid login credentials') || errCode === 'invalid_credentials') {
                 const oauthHint = await checkEmailOAuthProvider(email);
@@ -110,36 +109,36 @@ export async function handleEmailLogin({ email, password } = {}) {
         // qua ChromeStorageAdapter. Manual write gây dual-write conflict → session corrupt khi SW restart.
         const expiresAtMs = data.expires_at ? data.expires_at * 1000 : Date.now() + 3600000;
         const ttl = Math.floor((expiresAtMs - Date.now()) / 1000);
-        console.log('[DEBUG-BG-EMAIL-LOGIN] ✅ Login success! user:', data.user?.id, '| TTL:', ttl, 's');
+        log('[AUTH-EMAIL] ✅ Login success! userId:', data.user?.id, '| TTL:', ttl, 's');
         await chrome.storage.local.set({ user: data.user });
-        console.log('[DEBUG-BG-EMAIL-LOGIN] User data saved');
+        log('[AUTH-EMAIL] User data saved');
 
         // STEP 4b: Đồng bộ session vào Supabase client in-memory state.
         // CRITICAL: Nếu không gọi setSession(), Supabase client sẽ không biết về session mới.
         // Mọi lần gọi refreshSession() tiếp theo sẽ fail với "Auth session missing!"
-        console.log('[DEBUG-BG-EMAIL-LOGIN] Calling supabase.auth.setSession()...');
+        log('[AUTH-EMAIL] Calling supabase.auth.setSession()...');
         try {
             const { error: setErr } = await supabase.auth.setSession({
                 access_token: data.access_token,
                 refresh_token: data.refresh_token,
             });
             if (setErr) {
-                console.warn('[DEBUG-BG-EMAIL-LOGIN] setSession warning:', setErr.message);
+                console.warn('[AUTH-EMAIL] setSession warning:', setErr.message);
             } else {
-                console.log('[DEBUG-BG-EMAIL-LOGIN] ✅ Supabase client session set successfully');
+                log('[AUTH-EMAIL] ✅ Supabase client session set successfully');
             }
         } catch (setErr) {
-            console.warn('[DEBUG-BG-EMAIL-LOGIN] setSession exception (non-fatal):', setErr.message);
+            console.warn('[AUTH-EMAIL] setSession exception (non-fatal):', setErr.message);
         }
 
         // STEP 5: Đồng bộ profile
-        console.log('[DEBUG-BG-EMAIL-LOGIN] Fetching profile from Supabase...');
+        log('[AUTH-EMAIL] Fetching profile from Supabase...');
         const profileData = await fetchProfileFromSupabase(data.access_token);
-        console.log('[DEBUG-BG-EMAIL-LOGIN] Profile result:', profileData ? 'GOT PROFILE' : 'NO PROFILE');
-        console.log('[DEBUG-BG-EMAIL-LOGIN] gems_balance:', profileData?.profile?.gems_balance || 0);
+        log('[AUTH-EMAIL] Profile result:', profileData ? 'GOT PROFILE' : 'NO PROFILE');
+        log('[AUTH-EMAIL] gems_balance:', profileData?.profile?.gems_balance || 0);
 
         log('[Fitly] Email login success:', data.user?.email);
-        console.log('[DEBUG-BG-EMAIL-LOGIN] ========== handleEmailLogin END (success) ==========');
+        log('[AUTH-EMAIL] handleEmailLogin END (success)');
         return {
             success: true,
             authenticated: true,
@@ -148,9 +147,9 @@ export async function handleEmailLogin({ email, password } = {}) {
             gemsBalance: profileData?.profile?.gems_balance || 0,
         };
     } catch (error) {
-        console.error('[DEBUG-BG-EMAIL-LOGIN] ❌ Exception:', error.message);
-        console.error('[DEBUG-BG-EMAIL-LOGIN] Stack:', error.stack);
-        console.log('[DEBUG-BG-EMAIL-LOGIN] ========== handleEmailLogin END (error) ==========');
+        console.error('[AUTH-EMAIL] ❌ Exception:', error.message);
+        console.error('[AUTH-EMAIL] Stack:', error.stack);
+        log('[AUTH-EMAIL] handleEmailLogin END (error)');
         return { success: false, error: await getT('auth_network_error') };
     }
 }

@@ -8,6 +8,35 @@
 
 import { demoState } from './ENVIRONMENT_CONFIG.js';
 import { createThumbnailBase64 } from './image_compressor.js';
+import { getAuthToken } from './auth_state_manager.js';
+import { supabase } from '../extension/config.js';
+import { handleAddToWardrobe } from './wardrobe_manager.js';
+
+const LOCAL_DELETED_WARDROBE_URLS_KEY = 'fitly_deleted_wardrobe_urls';
+const MAX_WARDROBE_TOMBSTONES = 200;
+
+/** Load tombstoned wardrobe image URLs (items user explicitly deleted) */
+async function loadDeletedWardrobeUrls() {
+    try {
+        const data = await chrome.storage.local.get([LOCAL_DELETED_WARDROBE_URLS_KEY]);
+        return new Set(data[LOCAL_DELETED_WARDROBE_URLS_KEY] || []);
+    } catch (e) {
+        return new Set();
+    }
+}
+
+/** Persist a deleted wardrobe image URL to tombstone set */
+async function addDeletedWardrobeUrl(imageUrl) {
+    if (!imageUrl) return;
+    try {
+        const urls = await loadDeletedWardrobeUrls();
+        urls.add(imageUrl);
+        const arr = [...urls].slice(-MAX_WARDROBE_TOMBSTONES);
+        await chrome.storage.local.set({ [LOCAL_DELETED_WARDROBE_URLS_KEY]: arr });
+    } catch (e) {
+        console.warn('[RecentClothing] Failed to persist deleted wardrobe URL:', e.message);
+    }
+}
 
 export async function createClothingThumbnail(imageUrl) {
     if (!imageUrl || !imageUrl.startsWith('http')) return null;
@@ -27,11 +56,24 @@ export async function handleGetRecentClothing() {
     const data = await chrome.storage.local.get(['recent_clothing', 'demo_wardrobe']);
     let items = data.recent_clothing || [];
 
+    // Load tombstoned URLs to prevent deleted items from resurrecting
+    const deletedUrls = await loadDeletedWardrobeUrls();
+
+    // Filter out tombstoned items from recent_clothing itself
+    if (deletedUrls.size > 0) {
+        items = items.filter(i => {
+            const url = i.imageUrl || i.image_url;
+            return !url || !deletedUrls.has(url);
+        });
+    }
+
     const wardrobeItems = data.demo_wardrobe || [];
     if (wardrobeItems.length > 0) {
         const existingUrls = new Set(items.map(i => i.imageUrl || i.image_url));
         for (const wItem of wardrobeItems) {
             const url = wItem.image_url || wItem.imageUrl;
+            // Skip if tombstoned (user previously deleted this item)
+            if (url && deletedUrls.has(url)) continue;
             if (url && !existingUrls.has(url)) {
                 items.push({
                     id: wItem.id,
@@ -59,10 +101,18 @@ export async function handleGetRecentClothing() {
 export async function handleSaveRecentClothing(data) {
     const storage = await chrome.storage.local.get('recent_clothing');
     let recentClothing = storage.recent_clothing || [];
+    const incomingOriginalUrl = data.originalUrl || data.imageUrl;
 
-    const exists = recentClothing.find(item => item.imageUrl === data.imageUrl);
+    const exists = recentClothing.find(item =>
+        item.imageUrl === data.imageUrl
+        || (item.originalUrl && item.originalUrl === incomingOriginalUrl)
+    );
     if (exists) {
-        recentClothing = recentClothing.filter(item => item.imageUrl !== data.imageUrl);
+        recentClothing = recentClothing.filter(item =>
+            item.id !== exists.id
+        );
+        exists.imageUrl = data.imageUrl;
+        exists.originalUrl = incomingOriginalUrl;
         exists.timestamp = Date.now();
         exists.tryCount = (exists.tryCount || 1) + 1;
         if (!exists.name && data.sourceUrl && !data.sourceUrl.startsWith('data:') && !data.sourceUrl.startsWith('blob:')) {
@@ -95,6 +145,7 @@ export async function handleSaveRecentClothing(data) {
         recentClothing.unshift({
             id: newItemId,
             imageUrl: data.imageUrl,
+            originalUrl: incomingOriginalUrl,
             sourceUrl: data.sourceUrl,
             name: name || 'Item',
             category: data.category || null,
@@ -162,10 +213,8 @@ export async function handleDeleteRecentClothing(data) {
     let dbDeleted = false;
     if (data.clothingId && !data.clothingId.startsWith('clothing-') && !data.clothingId.startsWith('wardrobe-')) {
         try {
-            const { getAuthToken } = await import('./auth_state_manager.js');
             const token = await getAuthToken();
             if (token) {
-                const { supabase } = await import('../extension/config.js');
                 const { error } = await supabase
                     .from('wardrobe_items')
                     .delete()
@@ -181,6 +230,11 @@ export async function handleDeleteRecentClothing(data) {
             // Non-critical: local delete đã thành công
             console.warn('[Fitly] Non-critical: failed to delete from Supabase:', e.message);
         }
+    }
+
+    // STEP 4: Persist tombstone — prevent resurrection when demo_wardrobe is reloaded from cloud
+    if (data.imageUrl) {
+        await addDeletedWardrobeUrl(data.imageUrl);
     }
 
     return { success: true, dbDeleted };
@@ -203,13 +257,10 @@ export async function handleDeleteWardrobeItem(data) {
     }
 
     try {
-        const { getAuthToken } = await import('./auth_state_manager.js');
         const token = await getAuthToken();
         if (!token) {
             return { success: false, error: 'Not authenticated' };
         }
-
-        const { supabase } = await import('../extension/config.js');
 
         // STEP 1: Get item to find storage path
         const { data: item, error: fetchErr } = await supabase
@@ -261,6 +312,11 @@ export async function handleDeleteWardrobeItem(data) {
             await chrome.storage.local.set({ demo_wardrobe: demoWardrobe });
         }
 
+        // Persist URL tombstone — prevent resurrection when wardrobe reloads from cloud
+        if (item?.image_url) {
+            await addDeletedWardrobeUrl(item.image_url);
+        }
+
         return { success: true };
     } catch (error) {
         console.error('[Fitly] Exception in handleDeleteWardrobeItem:', error);
@@ -281,9 +337,6 @@ export async function handleSaveClothingToWardrobe(data) {
     if (!data.imageUrl) {
         return { success: false, error: 'Image URL is required' };
     }
-
-    // Import wardrobe manager để gọi handleAddToWardrobe
-    const { handleAddToWardrobe } = await import('./wardrobe_manager.js');
 
     const result = await handleAddToWardrobe({
         image_url: data.imageUrl,

@@ -1,0 +1,2515 @@
+/**
+ * File: manage_outfit_detail.js
+ * Purpose: Outfit detail studio for editing, exporting, retrying, and deleting saved outfits.
+ * Layer: Presentation + Application
+ */
+
+let _currentDetailOutfit = null;
+let _odBindingsInitialized = false;
+let _odSavePending = false;
+let _odLayerCounter = 0;
+let _odGesture = null;
+
+const OD_STORAGE_KEY = 'fitly_outfit_editor_drafts';
+const OD_MAX_DRAFTS = 80;
+const OD_PREVIEW_CANVAS_WIDTH = 340;
+
+const OD_RATIO_PRESETS = {
+    '1:1': { aspect: '1 / 1', width: 1080, height: 1080 },
+    '4:5': { aspect: '4 / 5', width: 1080, height: 1350 },
+    '4:6': { aspect: '2 / 3', width: 1080, height: 1620 },
+    '9:16': { aspect: '9 / 16', width: 1080, height: 1920 },
+    '16:9': { aspect: '16 / 9', width: 1920, height: 1080 },
+    '3:4': { aspect: '3 / 4', width: 1080, height: 1440 }
+};
+
+const OD_FONT_FAMILIES = [
+    'Playfair Display',
+    'Manrope',
+    'Cormorant Garamond',
+    'Montserrat',
+    'Inter'
+];
+
+const OD_TEXT_PRESETS = [
+    'OOTD Today',
+    'New Look ✨',
+    'Style Diary',
+    '#FitlyLook',
+    'Outfit Check',
+    'Spring 2025'
+];
+
+const OD_BACKGROUND_PRESETS = {
+    night: {
+        group: 'gradient',
+        label: 'Night',
+        css: 'linear-gradient(160deg,#2a1a3e,#1a1428,#0a0818)',
+        export: { kind: 'gradient', colors: ['#2a1a3e', '#1a1428', '#0a0818'] }
+    },
+    ocean: {
+        group: 'gradient',
+        label: 'Ocean',
+        css: 'linear-gradient(160deg,#0a2040,#0a1428,#001020)',
+        export: { kind: 'gradient', colors: ['#0a2040', '#0a1428', '#001020'] }
+    },
+    ember: {
+        group: 'gradient',
+        label: 'Ember',
+        css: 'linear-gradient(160deg,#2a1008,#1a0808,#000000)',
+        export: { kind: 'gradient', colors: ['#2a1008', '#1a0808', '#000000'] }
+    },
+    forest: {
+        group: 'gradient',
+        label: 'Forest',
+        css: 'linear-gradient(160deg,#0a2010,#081408,#000000)',
+        export: { kind: 'gradient', colors: ['#0a2010', '#081408', '#000000'] }
+    },
+    sunset: {
+        group: 'gradient',
+        label: 'Sunset',
+        css: 'linear-gradient(135deg,#f5a623,#e060c0,#8060e0)',
+        export: { kind: 'gradient', colors: ['#f5a623', '#e060c0', '#8060e0'] }
+    },
+    noir: {
+        group: 'gradient',
+        label: 'Noir',
+        css: 'linear-gradient(160deg,#1a1a1a,#2a2a2a,#111111)',
+        export: { kind: 'gradient', colors: ['#1a1a1a', '#2a2a2a', '#111111'] }
+    },
+    pastel: {
+        group: 'gradient',
+        label: 'Pastel',
+        css: 'linear-gradient(160deg,#fff8f0,#fff0f8,#f0f0ff)',
+        export: { kind: 'gradient', colors: ['#fff8f0', '#fff0f8', '#f0f0ff'] }
+    },
+    studio: {
+        group: 'gradient',
+        label: 'Studio',
+        css: 'linear-gradient(160deg,#f0f0f0,#e8e8e8,#ffffff)',
+        export: { kind: 'gradient', colors: ['#f0f0f0', '#e8e8e8', '#ffffff'] }
+    },
+    'solid-black': {
+        group: 'solid',
+        label: 'Black',
+        css: '#000000',
+        export: { kind: 'solid', color: '#000000' }
+    },
+    'solid-white': {
+        group: 'solid',
+        label: 'White',
+        css: '#ffffff',
+        export: { kind: 'solid', color: '#ffffff' }
+    },
+    'solid-ink': {
+        group: 'solid',
+        label: 'Ink',
+        css: '#1a1a2e',
+        export: { kind: 'solid', color: '#1a1a2e' }
+    },
+    'solid-navy': {
+        group: 'solid',
+        label: 'Navy',
+        css: '#0d1b2a',
+        export: { kind: 'solid', color: '#0d1b2a' }
+    },
+    'solid-sand': {
+        group: 'solid',
+        label: 'Sand',
+        css: '#fdf6ec',
+        export: { kind: 'solid', color: '#fdf6ec' }
+    },
+    'solid-ash': {
+        group: 'solid',
+        label: 'Ash',
+        css: '#f5f5f5',
+        export: { kind: 'solid', color: '#f5f5f5' }
+    },
+    'solid-bark': {
+        group: 'solid',
+        label: 'Bark',
+        css: '#1a0a08',
+        export: { kind: 'solid', color: '#1a0a08' }
+    },
+    'solid-pine': {
+        group: 'solid',
+        label: 'Pine',
+        css: '#0a1a0a',
+        export: { kind: 'solid', color: '#0a1a0a' }
+    },
+    'solid-violet': {
+        group: 'solid',
+        label: 'Violet',
+        css: '#2d1b69',
+        export: { kind: 'solid', color: '#2d1b69' }
+    },
+    'solid-red': {
+        group: 'solid',
+        label: 'Red',
+        css: '#8b0000',
+        export: { kind: 'solid', color: '#8b0000' }
+    },
+    'scene-street': {
+        group: 'scene',
+        label: 'Street',
+        css: 'linear-gradient(160deg,#2a1838,#1a1020)',
+        emoji: '🌆',
+        export: { kind: 'gradient', colors: ['#2a1838', '#1a1020'] }
+    },
+    'scene-cafe': {
+        group: 'scene',
+        label: 'Cafe',
+        css: 'linear-gradient(160deg,#3a2010,#1a0c06)',
+        emoji: '☕',
+        export: { kind: 'gradient', colors: ['#3a2010', '#1a0c06'] }
+    },
+    'scene-nature': {
+        group: 'scene',
+        label: 'Nature',
+        css: 'linear-gradient(160deg,#0a2010,#061008)',
+        emoji: '🌿',
+        export: { kind: 'gradient', colors: ['#0a2010', '#061008'] }
+    },
+    'scene-beach': {
+        group: 'scene',
+        label: 'Beach',
+        css: 'linear-gradient(160deg,#0a2848,#061428)',
+        emoji: '🏖️',
+        export: { kind: 'gradient', colors: ['#0a2848', '#061428'] }
+    },
+    'scene-neon': {
+        group: 'scene',
+        label: 'Neon',
+        css: 'linear-gradient(160deg,#0a0020,#100030)',
+        emoji: '🌃',
+        export: { kind: 'gradient', colors: ['#0a0020', '#100030'] }
+    },
+    'scene-city': {
+        group: 'scene',
+        label: 'City',
+        css: 'linear-gradient(160deg,#101828,#080e18)',
+        emoji: '🏙️',
+        export: { kind: 'gradient', colors: ['#101828', '#080e18'] }
+    }
+};
+
+const OD_BG_KEY_ALIASES = {
+    paper: 'studio',
+    oat: 'solid-sand',
+    clay: 'pastel',
+    moss: 'forest',
+    espresso: 'noir',
+    marble: 'ocean',
+    silk: 'studio',
+    slate: 'solid-ash',
+    sky: 'solid-white'
+};
+
+const OD_FILTER_KEY_ALIASES = {
+    soft: 'muted',
+    cool: 'neon',
+    mono: 'bw',
+    vintage: 'film',
+    cinematic: 'moody',
+    pastel: 'muted'
+};
+
+const OD_FILTER_PRESETS = {
+    none: {
+        label: 'Goc',
+        css: () => 'none'
+    },
+    film: {
+        label: 'Film',
+        css: (strength) => `sepia(${(0.72 * strength).toFixed(3)}) contrast(${(1.08 + 0.06 * strength).toFixed(3)}) saturate(${(0.92 - 0.12 * strength).toFixed(3)})`
+    },
+    neon: {
+        label: 'Neon',
+        css: (strength) => `saturate(${(1.2 + 0.85 * strength).toFixed(3)}) hue-rotate(${Math.round(180 * strength)}deg) brightness(${(0.92 + 0.08 * strength).toFixed(3)})`
+    },
+    bw: {
+        label: 'B&W',
+        css: (strength) => `grayscale(${strength.toFixed(3)}) contrast(${(1 + 0.1 * strength).toFixed(3)})`
+    },
+    vivid: {
+        label: 'Vivid',
+        css: (strength) => `brightness(${(1.08 + 0.18 * strength).toFixed(3)}) saturate(${(1.2 + 0.45 * strength).toFixed(3)}) contrast(${(1.02 + 0.1 * strength).toFixed(3)})`
+    },
+    moody: {
+        label: 'Moody',
+        css: (strength) => `brightness(${(0.92 - 0.32 * strength).toFixed(3)}) contrast(${(1.05 + 0.28 * strength).toFixed(3)})`
+    },
+    muted: {
+        label: 'Muted',
+        css: (strength) => `saturate(${(1 - 0.45 * strength).toFixed(3)}) brightness(${(1.04 + 0.08 * strength).toFixed(3)})`
+    }
+};
+
+const OD_STYLE_PRESETS = {
+    editorial: {
+        label: 'Editorial',
+        caption: 'Feed-ready studio',
+        ratio: '4:5',
+        bgKey: 'studio',
+        filterKey: 'muted',
+        filterStrength: 22,
+        frameInset: 24,
+        frameRadius: 30,
+        imageScale: 104,
+        imageFocusY: 48,
+        overlayStrength: 34,
+        overlayTone: 'editorial',
+        titleStyle: {
+            fontFamily: 'Playfair Display',
+            color: '#1d1721',
+            bold: true,
+            italic: false,
+            shadow: false,
+            hasBg: false
+        },
+        hashtagStyle: {
+            fontFamily: 'Manrope',
+            color: 'rgba(29,23,33,0.55)',
+            bold: true,
+            italic: false,
+            shadow: false,
+            hasBg: false
+        }
+    },
+    street: {
+        label: 'Street',
+        caption: 'City glow contrast',
+        ratio: '4:5',
+        bgKey: 'scene-street',
+        filterKey: 'film',
+        filterStrength: 58,
+        frameInset: 16,
+        frameRadius: 28,
+        imageScale: 108,
+        imageFocusY: 44,
+        overlayStrength: 62,
+        overlayTone: 'street',
+        titleStyle: {
+            fontFamily: 'Cormorant Garamond',
+            color: '#ffffff',
+            bold: true,
+            italic: false,
+            shadow: true,
+            hasBg: false
+        },
+        hashtagStyle: {
+            fontFamily: 'Manrope',
+            color: 'rgba(255,255,255,0.74)',
+            bold: true,
+            italic: false,
+            shadow: true,
+            hasBg: false
+        }
+    },
+    soft: {
+        label: 'Soft Minimal',
+        caption: 'Light pastel feed',
+        ratio: '1:1',
+        bgKey: 'pastel',
+        filterKey: 'none',
+        filterStrength: 0,
+        frameInset: 28,
+        frameRadius: 34,
+        imageScale: 102,
+        imageFocusY: 48,
+        overlayStrength: 18,
+        overlayTone: 'soft',
+        titleStyle: {
+            fontFamily: 'Playfair Display',
+            color: '#35263b',
+            bold: true,
+            italic: false,
+            shadow: false,
+            hasBg: false
+        },
+        hashtagStyle: {
+            fontFamily: 'Manrope',
+            color: 'rgba(53,38,59,0.52)',
+            bold: true,
+            italic: false,
+            shadow: false,
+            hasBg: false
+        }
+    },
+    'after-dark': {
+        label: 'After Dark',
+        caption: 'Vertical cinematic story',
+        ratio: '9:16',
+        bgKey: 'night',
+        filterKey: 'moody',
+        filterStrength: 72,
+        frameInset: 18,
+        frameRadius: 28,
+        imageScale: 112,
+        imageFocusY: 42,
+        overlayStrength: 74,
+        overlayTone: 'after-dark',
+        titleStyle: {
+            fontFamily: 'Cormorant Garamond',
+            color: '#ffffff',
+            bold: true,
+            italic: true,
+            shadow: true,
+            hasBg: false
+        },
+        hashtagStyle: {
+            fontFamily: 'Manrope',
+            color: 'rgba(234,235,255,0.78)',
+            bold: true,
+            italic: false,
+            shadow: true,
+            hasBg: false
+        }
+    },
+    'sun-kissed': {
+        label: 'Sun Kissed',
+        caption: 'Warm outdoor pop',
+        ratio: '4:5',
+        bgKey: 'scene-beach',
+        filterKey: 'vivid',
+        filterStrength: 64,
+        frameInset: 20,
+        frameRadius: 30,
+        imageScale: 106,
+        imageFocusY: 47,
+        overlayStrength: 36,
+        overlayTone: 'sun-kissed',
+        titleStyle: {
+            fontFamily: 'Playfair Display',
+            color: '#fff6ef',
+            bold: true,
+            italic: false,
+            shadow: true,
+            hasBg: false
+        },
+        hashtagStyle: {
+            fontFamily: 'Manrope',
+            color: 'rgba(255,246,239,0.76)',
+            bold: true,
+            italic: false,
+            shadow: true,
+            hasBg: false
+        }
+    }
+};
+
+const OD_OVERLAY_TONES = {
+    editorial: {
+        highlight: '#fff7f0',
+        wash: '#d8b596',
+        accent: '#f3ece4',
+        shadow: '#2d160b',
+        vignette: '#120908'
+    },
+    street: {
+        highlight: '#ffb38a',
+        wash: '#8d6eff',
+        accent: '#ffe1a8',
+        shadow: '#120a14',
+        vignette: '#04030a'
+    },
+    soft: {
+        highlight: '#ffffff',
+        wash: '#ffd7e6',
+        accent: '#d9c7ff',
+        shadow: '#3a243f',
+        vignette: '#160d1a'
+    },
+    'after-dark': {
+        highlight: '#7b8cff',
+        wash: '#ff72b6',
+        accent: '#8bb9ff',
+        shadow: '#060811',
+        vignette: '#02030b'
+    },
+    'sun-kissed': {
+        highlight: '#ffe7a4',
+        wash: '#ff9b78',
+        accent: '#fff6de',
+        shadow: '#5a2d14',
+        vignette: '#231007'
+    }
+};
+
+const OD_EDITOR_STATE = {
+    ratio: '4:5',
+    activeTab: 'od-tool-text',
+    styleKey: 'editorial',
+    bgKey: 'studio',
+    filterKey: 'muted',
+    filterStrength: 22,
+    frameInset: 24,
+    frameRadius: 30,
+    imageScale: 104,
+    imageFocusY: 48,
+    overlayStrength: 34,
+    outfitName: 'Outfit',
+    selectedLayerId: null,
+    editingLayerId: null,
+    stickerSelection: '✨',
+    layers: []
+};
+
+function _odEl(id) {
+    return document.getElementById(id);
+}
+
+function _odToast(message, type = 'info') {
+    if (typeof showToast === 'function' && message) {
+        showToast(message, type);
+    }
+}
+
+function _odT(key, fallback) {
+    if (typeof t === 'function') {
+        return t(key) || fallback;
+    }
+    return fallback;
+}
+
+function _clamp(value, min, max) {
+    return Math.max(min, Math.min(max, Number(value) || 0));
+}
+
+function _clampPercent(value, fallback) {
+    return _clamp(value ?? fallback ?? 0, 0, 92);
+}
+
+function _clampStrength(value) {
+    return _clamp(value, 0, 100);
+}
+
+function _normalizeHashtag(value) {
+    const trimmed = String(value || '').trim();
+    if (!trimmed) return '';
+    return trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+}
+
+function _sanitizeDraftText(value, fallback = '') {
+    const trimmed = String(value || '').trim();
+    return trimmed || fallback;
+}
+
+function _safeFileName(value, fallback = 'fitly-look') {
+    const normalized = String(value || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+    return normalized || fallback;
+}
+
+function _normalizeBgKey(bgKey) {
+    if (OD_BACKGROUND_PRESETS[bgKey]) return bgKey;
+    return OD_BG_KEY_ALIASES[bgKey] || 'night';
+}
+
+function _normalizeFilterKey(filterKey) {
+    const nextKey = OD_FILTER_PRESETS[filterKey] ? filterKey : OD_FILTER_KEY_ALIASES[filterKey];
+    return OD_FILTER_PRESETS[nextKey] ? nextKey : 'none';
+}
+
+function _normalizeStyleKey(styleKey) {
+    return OD_STYLE_PRESETS[styleKey] ? styleKey : 'editorial';
+}
+
+function _normalizeFontFamily(fontFamily) {
+    return OD_FONT_FAMILIES.includes(fontFamily) ? fontFamily : OD_FONT_FAMILIES[0];
+}
+
+function _normalizeFrameInset(value) {
+    return _clamp(value, 0, 40);
+}
+
+function _normalizeFrameRadius(value) {
+    return _clamp(value, 12, 40);
+}
+
+function _normalizeImageScale(value) {
+    return _clamp(value, 100, 140);
+}
+
+function _normalizeImageFocusY(value) {
+    return _clamp(value, 0, 100);
+}
+
+function _normalizeOverlayStrength(value) {
+    return _clampStrength(value);
+}
+
+function _inferStyleKey(config = {}) {
+    const bgKey = _normalizeBgKey(config.bgKey);
+    const filterKey = _normalizeFilterKey(config.filterKey);
+    const ratio = OD_RATIO_PRESETS[config.ratio] ? config.ratio : '1:1';
+
+    if (ratio === '9:16' || bgKey === 'night' || bgKey === 'ocean' || filterKey === 'moody') {
+        return 'after-dark';
+    }
+
+    if (bgKey === 'scene-street' || bgKey === 'scene-city' || bgKey === 'scene-neon' || bgKey === 'noir' || filterKey === 'film') {
+        return 'street';
+    }
+
+    if (bgKey === 'pastel' || bgKey === 'solid-white' || bgKey === 'solid-sand' || bgKey === 'solid-ash') {
+        return 'soft';
+    }
+
+    if (bgKey === 'scene-beach' || bgKey === 'sunset' || filterKey === 'vivid') {
+        return 'sun-kissed';
+    }
+
+    return 'editorial';
+}
+
+function _getStylePreset(styleKey) {
+    return OD_STYLE_PRESETS[_normalizeStyleKey(styleKey)] || OD_STYLE_PRESETS.editorial;
+}
+
+function _hexToRgb(hex) {
+    const normalized = String(hex || '').replace('#', '').trim();
+    if (normalized.length !== 6) return null;
+
+    return {
+        r: parseInt(normalized.slice(0, 2), 16),
+        g: parseInt(normalized.slice(2, 4), 16),
+        b: parseInt(normalized.slice(4, 6), 16)
+    };
+}
+
+function _colorWithAlpha(color, alpha) {
+    const safeAlpha = _clamp(alpha, 0, 1);
+    if (!color) return `rgba(0,0,0,${safeAlpha})`;
+
+    if (String(color).startsWith('#')) {
+        const rgb = _hexToRgb(color);
+        if (rgb) {
+            return `rgba(${rgb.r},${rgb.g},${rgb.b},${safeAlpha})`;
+        }
+    }
+
+    const match = String(color).match(/rgba?\(([^)]+)\)/i);
+    if (match) {
+        const values = match[1].split(',').map((value) => value.trim());
+        return `rgba(${Number(values[0]) || 0},${Number(values[1]) || 0},${Number(values[2]) || 0},${safeAlpha})`;
+    }
+
+    return color;
+}
+
+function _formatFocusLabel(value) {
+    const normalized = _normalizeImageFocusY(value);
+    if (normalized < 38) return 'Cao';
+    if (normalized > 62) return 'Thấp';
+    return 'Giữa';
+}
+
+function _nextLayerId() {
+    _odLayerCounter += 1;
+    return `od-layer-${Date.now()}-${_odLayerCounter}`;
+}
+
+function _getDefaultOutfitName(outfit) {
+    const explicitName = String(outfit?.name || '').trim();
+    if (explicitName && explicitName.toLowerCase() !== 'outfit') {
+        return explicitName;
+    }
+
+    const localeDate = new Date(outfit?.timestamp || Date.now()).toLocaleDateString('vi-VN');
+    return `Outfit ${localeDate}`;
+}
+
+function _getDefaultCanvasTitle(outfit) {
+    const explicitName = String(outfit?.name || '').trim();
+    if (explicitName && explicitName.toLowerCase() !== 'outfit') {
+        return explicitName;
+    }
+    return 'OOTD Today';
+}
+
+function _buildTextLayer(text, overrides = {}) {
+    return {
+        id: overrides.id || _nextLayerId(),
+        kind: 'text',
+        role: overrides.role || null,
+        text: String(text || ''),
+        x: _clampPercent(overrides.x, 8),
+        y: _clampPercent(overrides.y, 12),
+        fontFamily: _normalizeFontFamily(overrides.fontFamily || 'Playfair Display'),
+        fontSize: _clamp(overrides.fontSize ?? 20, 8, 96),
+        color: String(overrides.color || '#ffffff'),
+        bold: overrides.bold !== undefined ? Boolean(overrides.bold) : true,
+        italic: Boolean(overrides.italic),
+        shadow: overrides.shadow !== undefined ? Boolean(overrides.shadow) : true,
+        hasBg: Boolean(overrides.hasBg),
+        align: ['left', 'center', 'right'].includes(overrides.align) ? overrides.align : 'left',
+        src: null
+    };
+}
+
+function _buildStickerLayer(config = {}) {
+    return {
+        id: config.id || _nextLayerId(),
+        kind: 'sticker',
+        role: config.role || null,
+        text: String(config.text || ''),
+        src: config.src || null,
+        x: _clampPercent(config.x, 68),
+        y: _clampPercent(config.y, 62),
+        fontFamily: '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif',
+        fontSize: _clamp(config.fontSize ?? 34, 16, 120),
+        color: '#ffffff',
+        bold: false,
+        italic: false,
+        shadow: config.shadow !== undefined ? Boolean(config.shadow) : true,
+        hasBg: false,
+        align: 'center'
+    };
+}
+
+function _copyLayer(layer) {
+    if (!layer) return null;
+    if (layer.kind === 'sticker') {
+        return _buildStickerLayer({
+            ...layer,
+            id: _nextLayerId(),
+            role: null,
+            x: _clampPercent(layer.x + 4, layer.x),
+            y: _clampPercent(layer.y + 4, layer.y)
+        });
+    }
+
+    return _buildTextLayer(layer.text, {
+        ...layer,
+        id: _nextLayerId(),
+        role: null,
+        x: _clampPercent(layer.x + 4, layer.x),
+        y: _clampPercent(layer.y + 4, layer.y)
+    });
+}
+
+function _normalizeLayer(rawLayer) {
+    if (!rawLayer || typeof rawLayer !== 'object') return null;
+
+    const kind = rawLayer.kind === 'sticker' || rawLayer.type === 'sticker' ? 'sticker' : 'text';
+
+    if (kind === 'sticker') {
+        return _buildStickerLayer({
+            id: rawLayer.id,
+            role: rawLayer.role,
+            text: rawLayer.text,
+            src: rawLayer.src || rawLayer.customStickerUrl || null,
+            x: rawLayer.x,
+            y: rawLayer.y,
+            fontSize: rawLayer.fontSize ?? rawLayer.size,
+            shadow: rawLayer.shadow
+        });
+    }
+
+    return _buildTextLayer(rawLayer.text, {
+        id: rawLayer.id,
+        role: rawLayer.role,
+        x: rawLayer.x,
+        y: rawLayer.y,
+        fontFamily: rawLayer.fontFamily || rawLayer.font,
+        fontSize: rawLayer.fontSize ?? rawLayer.size,
+        color: rawLayer.color,
+        bold: rawLayer.bold,
+        italic: rawLayer.italic,
+        shadow: rawLayer.shadow,
+        hasBg: rawLayer.hasBg,
+        align: rawLayer.align
+    });
+}
+
+function _findLayer(layerId) {
+    return OD_EDITOR_STATE.layers.find((layer) => layer.id === layerId) || null;
+}
+
+function _getSelectedLayer() {
+    return _findLayer(OD_EDITOR_STATE.selectedLayerId);
+}
+
+function _getSelectedTextLayer() {
+    const layer = _getSelectedLayer();
+    return layer?.kind === 'text' ? layer : null;
+}
+
+function _getRoleLayer(role) {
+    return OD_EDITOR_STATE.layers.find((layer) => layer.role === role) || null;
+}
+
+function _getPrimaryTitleLayer() {
+    return _getRoleLayer('title') || OD_EDITOR_STATE.layers.find((layer) => layer.kind === 'text') || null;
+}
+
+function _getPrimaryHashtagLayer() {
+    return _getRoleLayer('hashtag')
+        || OD_EDITOR_STATE.layers.find((layer) => layer.kind === 'text' && String(layer.text || '').trim().startsWith('#'))
+        || null;
+}
+
+function _getPrimaryStickerLayer() {
+    return OD_EDITOR_STATE.layers.find((layer) => layer.kind === 'sticker') || null;
+}
+
+function _deriveStickerSelection(layers) {
+    const stickerLayer = Array.isArray(layers) ? layers.find((layer) => layer.kind === 'sticker') : null;
+    if (!stickerLayer || stickerLayer.src) return '';
+    return String(stickerLayer.text || '');
+}
+
+function _buildDefaultLayers(outfit, stylePreset = _getStylePreset('editorial')) {
+    const titleStyle = stylePreset?.titleStyle || {};
+    const hashtagStyle = stylePreset?.hashtagStyle || {};
+
+    return [
+        _buildTextLayer(_getDefaultCanvasTitle(outfit), {
+            role: 'title',
+            x: 8,
+            y: 12,
+            fontFamily: titleStyle.fontFamily || 'Playfair Display',
+            fontSize: titleStyle.fontSize ?? 20,
+            bold: titleStyle.bold !== undefined ? Boolean(titleStyle.bold) : true,
+            italic: Boolean(titleStyle.italic),
+            color: titleStyle.color || '#ffffff',
+            shadow: titleStyle.shadow !== undefined ? Boolean(titleStyle.shadow) : true,
+            hasBg: Boolean(titleStyle.hasBg)
+        }),
+        _buildTextLayer('#FitlyLook', {
+            role: 'hashtag',
+            x: 8,
+            y: 80,
+            fontFamily: hashtagStyle.fontFamily || 'Manrope',
+            fontSize: hashtagStyle.fontSize ?? 14,
+            bold: hashtagStyle.bold !== undefined ? Boolean(hashtagStyle.bold) : true,
+            italic: Boolean(hashtagStyle.italic),
+            color: hashtagStyle.color || 'rgba(255,255,255,0.7)',
+            shadow: hashtagStyle.shadow !== undefined ? Boolean(hashtagStyle.shadow) : true,
+            hasBg: Boolean(hashtagStyle.hasBg)
+        })
+    ];
+}
+
+function _buildDefaultEditorState(outfit) {
+    const outfitName = _getDefaultOutfitName(outfit);
+    const stylePreset = _getStylePreset('editorial');
+    const layers = _buildDefaultLayers(outfit, stylePreset);
+
+    return {
+        ratio: stylePreset.ratio,
+        activeTab: 'od-tool-text',
+        styleKey: 'editorial',
+        bgKey: _normalizeBgKey(stylePreset.bgKey),
+        filterKey: _normalizeFilterKey(stylePreset.filterKey),
+        filterStrength: _clampStrength(stylePreset.filterStrength),
+        frameInset: _normalizeFrameInset(stylePreset.frameInset),
+        frameRadius: _normalizeFrameRadius(stylePreset.frameRadius),
+        imageScale: _normalizeImageScale(stylePreset.imageScale),
+        imageFocusY: _normalizeImageFocusY(stylePreset.imageFocusY),
+        overlayStrength: _normalizeOverlayStrength(stylePreset.overlayStrength),
+        outfitName,
+        selectedLayerId: null,
+        editingLayerId: null,
+        stickerSelection: '✨',
+        layers
+    };
+}
+
+function _buildLayersFromLegacyDraft(outfit, draft) {
+    const titleText = _sanitizeDraftText(draft?.title, _getDefaultCanvasTitle(outfit));
+    const hashtagText = _normalizeHashtag(draft?.hashtag || '#FitlyLook');
+    const fontFamily = _normalizeFontFamily(draft?.fontFamily || 'Playfair Display');
+
+    const layers = [
+        _buildTextLayer(titleText, {
+            role: 'title',
+            x: draft?.titlePos?.x ?? 8,
+            y: draft?.titlePos?.y ?? 12,
+            fontFamily,
+            fontSize: 20,
+            bold: true,
+            color: '#ffffff',
+            shadow: true
+        }),
+        _buildTextLayer(hashtagText, {
+            role: 'hashtag',
+            x: draft?.hashtagPos?.x ?? 8,
+            y: draft?.hashtagPos?.y ?? 80,
+            fontFamily: 'Manrope',
+            fontSize: 14,
+            bold: true,
+            color: 'rgba(255,255,255,0.7)',
+            shadow: true
+        })
+    ];
+
+    if (draft?.sticker || draft?.customStickerUrl) {
+        layers.push(_buildStickerLayer({
+            text: draft?.sticker || '',
+            src: draft?.customStickerUrl || null,
+            x: draft?.stickerPos?.x ?? 68,
+            y: draft?.stickerPos?.y ?? 62,
+            fontSize: draft?.customStickerUrl ? 44 : 34,
+            shadow: true
+        }));
+    }
+
+    return layers;
+}
+
+function _serializeLayer(layer) {
+    return {
+        id: layer.id,
+        kind: layer.kind,
+        role: layer.role || null,
+        text: layer.text,
+        src: layer.src || null,
+        x: layer.x,
+        y: layer.y,
+        fontFamily: layer.fontFamily,
+        fontSize: layer.fontSize,
+        color: layer.color,
+        bold: layer.bold,
+        italic: layer.italic,
+        shadow: layer.shadow,
+        hasBg: layer.hasBg,
+        align: layer.align
+    };
+}
+
+function _serializeEditorState() {
+    const titleLayer = _getPrimaryTitleLayer();
+    const hashtagLayer = _getPrimaryHashtagLayer();
+    const stickerLayer = _getPrimaryStickerLayer();
+
+    return {
+        ratio: OD_EDITOR_STATE.ratio,
+        activeTab: OD_EDITOR_STATE.activeTab,
+        styleKey: _normalizeStyleKey(OD_EDITOR_STATE.styleKey),
+        bgKey: OD_EDITOR_STATE.bgKey,
+        filterKey: OD_EDITOR_STATE.filterKey,
+        filterStrength: _clampStrength(OD_EDITOR_STATE.filterStrength),
+        frameInset: _normalizeFrameInset(OD_EDITOR_STATE.frameInset),
+        frameRadius: _normalizeFrameRadius(OD_EDITOR_STATE.frameRadius),
+        imageScale: _normalizeImageScale(OD_EDITOR_STATE.imageScale),
+        imageFocusY: _normalizeImageFocusY(OD_EDITOR_STATE.imageFocusY),
+        overlayStrength: _normalizeOverlayStrength(OD_EDITOR_STATE.overlayStrength),
+        outfitName: _sanitizeDraftText(OD_EDITOR_STATE.outfitName, 'Outfit'),
+        stickerSelection: OD_EDITOR_STATE.stickerSelection,
+        layers: OD_EDITOR_STATE.layers.map(_serializeLayer),
+        title: titleLayer?.text || '',
+        hashtag: hashtagLayer?.text || '',
+        sticker: stickerLayer?.src ? '' : (stickerLayer?.text || ''),
+        customStickerUrl: stickerLayer?.src || null,
+        fontFamily: titleLayer?.fontFamily || 'Playfair Display',
+        titlePos: titleLayer ? { x: titleLayer.x, y: titleLayer.y } : { x: 8, y: 12 },
+        hashtagPos: hashtagLayer ? { x: hashtagLayer.x, y: hashtagLayer.y } : { x: 8, y: 80 },
+        stickerPos: stickerLayer ? { x: stickerLayer.x, y: stickerLayer.y } : { x: 68, y: 62 },
+        updatedAt: Date.now()
+    };
+}
+
+function _hydrateEditorState(outfit, draft) {
+    const defaults = _buildDefaultEditorState(outfit);
+    const nextState = {
+        ...defaults,
+        layers: defaults.layers.map(_serializeLayer).map(_normalizeLayer)
+    };
+
+    if (draft && typeof draft === 'object') {
+        nextState.ratio = OD_RATIO_PRESETS[draft.ratio] ? draft.ratio : defaults.ratio;
+        nextState.activeTab = typeof draft.activeTab === 'string' ? draft.activeTab : defaults.activeTab;
+        nextState.bgKey = _normalizeBgKey(draft.bgKey ?? defaults.bgKey);
+        nextState.filterKey = _normalizeFilterKey(draft.filterKey ?? defaults.filterKey);
+        nextState.filterStrength = _clampStrength(draft.filterStrength ?? defaults.filterStrength);
+        nextState.outfitName = _sanitizeDraftText(draft.outfitName, defaults.outfitName);
+
+        const inferredStyleKey = _normalizeStyleKey(draft.styleKey || _inferStyleKey({
+            ratio: nextState.ratio,
+            bgKey: nextState.bgKey,
+            filterKey: nextState.filterKey
+        }));
+        const stylePreset = _getStylePreset(inferredStyleKey);
+
+        nextState.styleKey = inferredStyleKey;
+        nextState.frameInset = _normalizeFrameInset(draft.frameInset ?? stylePreset.frameInset);
+        nextState.frameRadius = _normalizeFrameRadius(draft.frameRadius ?? stylePreset.frameRadius);
+        nextState.imageScale = _normalizeImageScale(draft.imageScale ?? stylePreset.imageScale);
+        nextState.imageFocusY = _normalizeImageFocusY(draft.imageFocusY ?? stylePreset.imageFocusY);
+        nextState.overlayStrength = _normalizeOverlayStrength(draft.overlayStrength ?? stylePreset.overlayStrength);
+
+        if (Array.isArray(draft.layers) && draft.layers.length > 0) {
+            nextState.layers = draft.layers.map(_normalizeLayer).filter(Boolean);
+        } else {
+            nextState.layers = _buildLayersFromLegacyDraft(outfit, draft);
+        }
+    }
+
+    if (!Array.isArray(nextState.layers) || nextState.layers.length === 0) {
+        nextState.layers = _buildDefaultLayers(outfit, _getStylePreset(nextState.styleKey));
+    }
+
+    nextState.selectedLayerId = null;
+    nextState.editingLayerId = null;
+    nextState.stickerSelection = _deriveStickerSelection(nextState.layers) || '✨';
+
+    Object.assign(OD_EDITOR_STATE, nextState);
+}
+
+async function _readDraftStore() {
+    try {
+        const stored = await chrome.storage.local.get([OD_STORAGE_KEY]);
+        return stored?.[OD_STORAGE_KEY] || {};
+    } catch (_error) {
+        try {
+            return JSON.parse(localStorage.getItem(OD_STORAGE_KEY) || '{}');
+        } catch {
+            return {};
+        }
+    }
+}
+
+async function _writeDraftStore(store) {
+    const trimmed = Object.fromEntries(
+        Object.entries(store || {})
+            .sort(([, left], [, right]) => (right?.updatedAt || 0) - (left?.updatedAt || 0))
+            .slice(0, OD_MAX_DRAFTS)
+    );
+
+    try {
+        await chrome.storage.local.set({ [OD_STORAGE_KEY]: trimmed });
+    } catch (_error) {
+        try {
+            localStorage.setItem(OD_STORAGE_KEY, JSON.stringify(trimmed));
+        } catch {
+            /* ignore storage failure */
+        }
+    }
+}
+
+async function _loadSavedDraft(outfitId) {
+    if (!outfitId) return null;
+    const store = await _readDraftStore();
+    return store[String(outfitId)] || null;
+}
+
+async function _persistCurrentDraft() {
+    if (!_currentDetailOutfit?.id) return;
+    const store = await _readDraftStore();
+    store[String(_currentDetailOutfit.id)] = _serializeEditorState();
+    await _writeDraftStore(store);
+}
+
+function _computeFilterCss() {
+    const filterKey = _normalizeFilterKey(OD_EDITOR_STATE.filterKey);
+    const preset = OD_FILTER_PRESETS[filterKey];
+    if (!preset) return 'none';
+    const strength = _clampStrength(OD_EDITOR_STATE.filterStrength) / 100;
+    return preset.css(strength);
+}
+
+function _setActiveRatio(ratio) {
+    if (!OD_RATIO_PRESETS[ratio]) return;
+    OD_EDITOR_STATE.ratio = ratio;
+
+    document.querySelectorAll('#outfit-detail-panel .od-ratio-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.ratio === ratio);
+    });
+}
+
+function _setActiveTab(targetId) {
+    if (!targetId) return;
+    OD_EDITOR_STATE.activeTab = targetId;
+
+    document.querySelectorAll('#outfit-detail-panel .od-tool-tab').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.target === targetId);
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-tool-content').forEach((panel) => {
+        panel.classList.toggle('active', panel.id === targetId);
+    });
+}
+
+function _setActiveBg(bgKey) {
+    const normalized = _normalizeBgKey(bgKey);
+    OD_EDITOR_STATE.bgKey = normalized;
+
+    document.querySelectorAll('#outfit-detail-panel .od-bg-chip').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.bgKey === normalized);
+    });
+}
+
+function _setActiveFilter(filterKey) {
+    const normalized = _normalizeFilterKey(filterKey);
+    OD_EDITOR_STATE.filterKey = normalized;
+
+    document.querySelectorAll('#outfit-detail-panel .od-filter-chip').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.filterKey === normalized);
+    });
+}
+
+function _setActiveStylePreset(styleKey) {
+    const normalized = _normalizeStyleKey(styleKey);
+    OD_EDITOR_STATE.styleKey = normalized;
+
+    document.querySelectorAll('#outfit-detail-panel .od-style-card').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.styleKey === normalized);
+    });
+
+    const caption = _odEl('od-style-caption');
+    if (caption) {
+        caption.textContent = _getStylePreset(normalized).caption || _getStylePreset(normalized).label;
+    }
+}
+
+function _setActiveStickerSelection(stickerValue) {
+    OD_EDITOR_STATE.stickerSelection = stickerValue || '';
+
+    document.querySelectorAll('#outfit-detail-panel .od-sticker-chip[data-sticker-value]').forEach((btn) => {
+        btn.classList.toggle('active', String(btn.dataset.stickerValue || '') === String(OD_EDITOR_STATE.stickerSelection || ''));
+    });
+}
+
+function _getBackgroundPreset() {
+    return OD_BACKGROUND_PRESETS[_normalizeBgKey(OD_EDITOR_STATE.bgKey)] || OD_BACKGROUND_PRESETS.night;
+}
+
+function _getOverlayTone() {
+    const stylePreset = _getStylePreset(OD_EDITOR_STATE.styleKey);
+    return OD_OVERLAY_TONES[stylePreset.overlayTone] || OD_OVERLAY_TONES.editorial;
+}
+
+function _buildOverlayCss() {
+    const tone = _getOverlayTone();
+    const intensity = _normalizeOverlayStrength(OD_EDITOR_STATE.overlayStrength) / 100;
+
+    return [
+        `radial-gradient(circle at 18% 14%, ${_colorWithAlpha(tone.highlight, 0.16 + intensity * 0.18)} 0%, rgba(255,255,255,0) 56%)`,
+        `radial-gradient(circle at 82% 82%, ${_colorWithAlpha(tone.wash, 0.08 + intensity * 0.18)} 0%, rgba(255,255,255,0) 52%)`,
+        `linear-gradient(180deg, ${_colorWithAlpha(tone.accent || tone.highlight, 0.04 + intensity * 0.06)} 0%, rgba(255,255,255,0) 38%, ${_colorWithAlpha(tone.shadow, 0.16 + intensity * 0.22)} 100%)`,
+        `radial-gradient(circle at 50% 46%, rgba(255,255,255,0) 48%, ${_colorWithAlpha(tone.vignette, 0.08 + intensity * 0.18)} 100%)`
+    ].join(',');
+}
+
+function _applyLayerStylePreset(layer, styleConfig = {}) {
+    if (!layer || !styleConfig) return;
+    if (styleConfig.fontFamily) layer.fontFamily = _normalizeFontFamily(styleConfig.fontFamily);
+    if (styleConfig.fontSize !== undefined) layer.fontSize = _clamp(styleConfig.fontSize, 8, 96);
+    if (styleConfig.color) layer.color = styleConfig.color;
+    if (styleConfig.bold !== undefined) layer.bold = Boolean(styleConfig.bold);
+    if (styleConfig.italic !== undefined) layer.italic = Boolean(styleConfig.italic);
+    if (styleConfig.shadow !== undefined) layer.shadow = Boolean(styleConfig.shadow);
+    if (styleConfig.hasBg !== undefined) layer.hasBg = Boolean(styleConfig.hasBg);
+    if (styleConfig.align) layer.align = styleConfig.align;
+}
+
+function _applyPresetRoleStyles(stylePreset) {
+    const titleLayer = _getRoleLayer('title');
+    const hashtagLayer = _getRoleLayer('hashtag');
+
+    if (titleLayer) _applyLayerStylePreset(titleLayer, stylePreset.titleStyle);
+    if (hashtagLayer) _applyLayerStylePreset(hashtagLayer, stylePreset.hashtagStyle);
+}
+
+function _syncStageControls() {
+    _setActiveStylePreset(OD_EDITOR_STATE.styleKey);
+
+    const imageScale = _normalizeImageScale(OD_EDITOR_STATE.imageScale);
+    const imageFocusY = _normalizeImageFocusY(OD_EDITOR_STATE.imageFocusY);
+    const frameInset = _normalizeFrameInset(OD_EDITOR_STATE.frameInset);
+    const overlayStrength = _normalizeOverlayStrength(OD_EDITOR_STATE.overlayStrength);
+    const filterStrength = _clampStrength(OD_EDITOR_STATE.filterStrength);
+
+    const imageScaleSlider = _odEl('od-image-scale-slider');
+    const imageScaleValue = _odEl('od-image-scale-value');
+    const imageFocusSlider = _odEl('od-image-focus-slider');
+    const imageFocusValue = _odEl('od-image-focus-value');
+    const frameInsetSlider = _odEl('od-frame-inset-slider');
+    const frameInsetValue = _odEl('od-frame-inset-value');
+    const overlaySlider = _odEl('od-overlay-strength-slider');
+    const overlayValue = _odEl('od-overlay-strength-value');
+    const filterSlider = _odEl('od-filter-strength');
+    const filterValue = _odEl('od-filter-strength-value');
+
+    if (imageScaleSlider) imageScaleSlider.value = String(imageScale);
+    if (imageScaleValue) imageScaleValue.textContent = `${imageScale}%`;
+
+    if (imageFocusSlider) imageFocusSlider.value = String(imageFocusY);
+    if (imageFocusValue) imageFocusValue.textContent = _formatFocusLabel(imageFocusY);
+
+    if (frameInsetSlider) frameInsetSlider.value = String(frameInset);
+    if (frameInsetValue) frameInsetValue.textContent = `${frameInset}px`;
+
+    if (overlaySlider) overlaySlider.value = String(overlayStrength);
+    if (overlayValue) overlayValue.textContent = `${overlayStrength}%`;
+
+    if (filterSlider) filterSlider.value = String(filterStrength);
+    if (filterValue) filterValue.textContent = `${filterStrength}%`;
+}
+
+function _applyStylePreset(styleKey) {
+    const preset = _getStylePreset(styleKey);
+
+    OD_EDITOR_STATE.styleKey = _normalizeStyleKey(styleKey);
+    OD_EDITOR_STATE.ratio = preset.ratio;
+    OD_EDITOR_STATE.bgKey = _normalizeBgKey(preset.bgKey);
+    OD_EDITOR_STATE.filterKey = _normalizeFilterKey(preset.filterKey);
+    OD_EDITOR_STATE.filterStrength = _clampStrength(preset.filterStrength);
+    OD_EDITOR_STATE.frameInset = _normalizeFrameInset(preset.frameInset);
+    OD_EDITOR_STATE.frameRadius = _normalizeFrameRadius(preset.frameRadius);
+    OD_EDITOR_STATE.imageScale = _normalizeImageScale(preset.imageScale);
+    OD_EDITOR_STATE.imageFocusY = _normalizeImageFocusY(preset.imageFocusY);
+    OD_EDITOR_STATE.overlayStrength = _normalizeOverlayStrength(preset.overlayStrength);
+
+    _applyPresetRoleStyles(preset);
+    _setActiveRatio(OD_EDITOR_STATE.ratio);
+    _setActiveBg(OD_EDITOR_STATE.bgKey);
+    _setActiveFilter(OD_EDITOR_STATE.filterKey);
+    _setActiveStylePreset(OD_EDITOR_STATE.styleKey);
+    _applyEditorVisuals();
+}
+
+function _getOutfitSourceLabel(outfit) {
+    const source = String(outfit?.source || '').toLowerCase();
+    if (source === 'external') return 'Web import';
+    if (source === 'local') return 'Lưu cục bộ';
+    if (source === 'tryon' || source === 'ai') return 'AI try-on';
+    return 'Fitly';
+}
+
+function _syncOverviewMeta() {
+    const sourceBadge = _odEl('od-source-badge');
+    const timeBadge = _odEl('od-time-badge');
+
+    if (sourceBadge) {
+        sourceBadge.textContent = _getOutfitSourceLabel(_currentDetailOutfit);
+    }
+
+    if (timeBadge) {
+        if (_currentDetailOutfit?.timestamp && typeof getTimeAgo === 'function') {
+            timeBadge.textContent = getTimeAgo(_currentDetailOutfit.timestamp) || 'Vừa tạo';
+        } else {
+            timeBadge.textContent = 'Vừa tạo';
+        }
+    }
+}
+
+function _syncLegacyInputs() {
+    const outfitNameInput = _odEl('od-outfit-name-input');
+    const titleInput = _odEl('od-main-text-input');
+    const hashtagInput = _odEl('od-hashtag-input');
+    const filterStrength = _odEl('od-filter-strength');
+    const fontSelect = _odEl('od-font-select');
+
+    const titleLayer = _getPrimaryTitleLayer();
+    const hashtagLayer = _getPrimaryHashtagLayer();
+    const selectedTextLayer = _getSelectedTextLayer();
+
+    if (outfitNameInput) outfitNameInput.value = OD_EDITOR_STATE.outfitName || '';
+    if (titleInput) titleInput.value = titleLayer?.text || '';
+    if (hashtagInput) hashtagInput.value = hashtagLayer?.text || '';
+    if (filterStrength) filterStrength.value = String(_clampStrength(OD_EDITOR_STATE.filterStrength));
+    if (fontSelect) {
+        fontSelect.value = _normalizeFontFamily(selectedTextLayer?.fontFamily || titleLayer?.fontFamily || 'Playfair Display');
+    }
+}
+
+function _syncTextControls() {
+    const textControls = _odEl('od-text-controls');
+    const selectedTextLayer = _getSelectedTextLayer();
+
+    if (!textControls) return;
+
+    if (!selectedTextLayer) {
+        textControls.classList.remove('show');
+        return;
+    }
+
+    textControls.classList.add('show');
+
+    const sizeSlider = _odEl('od-size-slider');
+    const sizeValue = _odEl('od-size-value');
+
+    if (sizeSlider) sizeSlider.value = String(selectedTextLayer.fontSize);
+    if (sizeValue) sizeValue.textContent = String(selectedTextLayer.fontSize);
+
+    document.querySelectorAll('#outfit-detail-panel .od-font-pill').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.font === selectedTextLayer.fontFamily);
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-color-swatch').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.color === selectedTextLayer.color);
+    });
+
+    _odEl('od-style-bold')?.classList.toggle('active', Boolean(selectedTextLayer.bold));
+    _odEl('od-style-italic')?.classList.toggle('active', Boolean(selectedTextLayer.italic));
+    _odEl('od-style-shadow')?.classList.toggle('active', Boolean(selectedTextLayer.shadow));
+    _odEl('od-style-bg')?.classList.toggle('active', Boolean(selectedTextLayer.hasBg));
+
+    document.querySelectorAll('#outfit-detail-panel .od-align-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.align === selectedTextLayer.align);
+    });
+}
+
+function _applyLayerStyles(layer, node) {
+    if (!layer || !node) return;
+
+    if (layer.kind === 'sticker' && layer.src) {
+        const size = Math.max(layer.fontSize * 1.45, 34);
+        node.textContent = '';
+        node.style.width = `${size}px`;
+        node.style.height = `${size}px`;
+        node.style.backgroundImage = `url(${layer.src})`;
+        node.style.backgroundSize = 'contain';
+        node.style.backgroundRepeat = 'no-repeat';
+        node.style.backgroundPosition = 'center';
+        node.style.padding = '0';
+        node.style.backgroundColor = 'transparent';
+        node.style.borderRadius = '0';
+        node.style.textShadow = 'none';
+        node.style.whiteSpace = 'nowrap';
+        return;
+    }
+
+    node.textContent = layer.text || '';
+    node.style.width = 'auto';
+    node.style.height = 'auto';
+    node.style.backgroundImage = 'none';
+    node.style.fontSize = `${layer.fontSize}px`;
+    node.style.color = layer.color;
+    node.style.fontFamily = layer.kind === 'sticker'
+        ? '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'
+        : `"${layer.fontFamily}", ${layer.fontFamily === 'Playfair Display' || layer.fontFamily === 'Cormorant Garamond' ? 'serif' : 'sans-serif'}`;
+    node.style.fontWeight = layer.bold ? '700' : '500';
+    node.style.fontStyle = layer.italic ? 'italic' : 'normal';
+    node.style.textShadow = layer.shadow ? '0 4px 14px rgba(15, 23, 42, 0.4)' : 'none';
+    node.style.background = layer.hasBg ? 'rgba(17, 24, 39, 0.45)' : 'transparent';
+    node.style.borderRadius = layer.hasBg ? '12px' : '0';
+    node.style.padding = layer.hasBg ? '4px 8px' : '2px 4px';
+    node.style.textAlign = layer.align;
+    node.style.whiteSpace = layer.kind === 'sticker' ? 'nowrap' : 'pre-wrap';
+    node.style.lineHeight = layer.kind === 'sticker' ? '1' : '1.25';
+}
+
+function _selectLayer(layerId, options = {}) {
+    OD_EDITOR_STATE.selectedLayerId = layerId || null;
+
+    const layer = _getSelectedLayer();
+    if (layer?.kind === 'text' && !options.keepTab) {
+        _setActiveTab('od-tool-text');
+    } else if (layer?.kind === 'sticker') {
+        _setActiveStickerSelection(layer.src ? '' : layer.text);
+    }
+
+    _renderCanvasLayers();
+    _syncLegacyInputs();
+    _syncTextControls();
+}
+
+function _deselectAll() {
+    _selectLayer(null, { keepTab: true });
+}
+
+function _renderCanvasLayers() {
+    const host = _odEl('od-layer-host');
+    if (!host) return;
+
+    host.innerHTML = '';
+
+    OD_EDITOR_STATE.layers.forEach((layer) => {
+        const layerEl = document.createElement('div');
+        layerEl.className = `od-layer od-layer-${layer.kind}${OD_EDITOR_STATE.selectedLayerId === layer.id ? ' selected' : ''}`;
+        layerEl.id = layer.id;
+        layerEl.style.left = `${layer.x}%`;
+        layerEl.style.top = `${layer.y}%`;
+
+        const handles = document.createElement('div');
+        handles.className = 'od-layer-handles';
+
+        if (layer.kind === 'text') {
+            const editBtn = document.createElement('button');
+            editBtn.className = 'od-layer-action';
+            editBtn.type = 'button';
+            editBtn.title = 'Sửa';
+            editBtn.innerHTML = '<span class="material-symbols-outlined">edit</span>';
+            editBtn.addEventListener('click', (event) => {
+                event.stopPropagation();
+                _openInlineEditor(layer.text || '', layer.id);
+            });
+            handles.appendChild(editBtn);
+        }
+
+        const duplicateBtn = document.createElement('button');
+        duplicateBtn.className = 'od-layer-action';
+        duplicateBtn.type = 'button';
+        duplicateBtn.title = 'Nhân đôi';
+        duplicateBtn.innerHTML = '<span class="material-symbols-outlined">content_copy</span>';
+        duplicateBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const clonedLayer = _copyLayer(layer);
+            if (!clonedLayer) return;
+            OD_EDITOR_STATE.layers.push(clonedLayer);
+            _selectLayer(clonedLayer.id);
+        });
+        handles.appendChild(duplicateBtn);
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.className = 'od-layer-action';
+        deleteBtn.type = 'button';
+        deleteBtn.title = 'Xóa';
+        deleteBtn.innerHTML = '<span class="material-symbols-outlined">delete</span>';
+        deleteBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            OD_EDITOR_STATE.layers = OD_EDITOR_STATE.layers.filter((entry) => entry.id !== layer.id);
+            if (OD_EDITOR_STATE.selectedLayerId === layer.id) {
+                OD_EDITOR_STATE.selectedLayerId = null;
+            }
+            _renderCanvasLayers();
+            _syncLegacyInputs();
+            _syncTextControls();
+        });
+        handles.appendChild(deleteBtn);
+
+        const node = document.createElement('div');
+        node.className = 'od-layer-node';
+        _applyLayerStyles(layer, node);
+
+        const resizeHandle = document.createElement('div');
+        resizeHandle.className = 'od-layer-resize';
+        resizeHandle.addEventListener('pointerdown', (event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            _startResizeGesture(event, layer.id);
+        });
+
+        layerEl.appendChild(handles);
+        layerEl.appendChild(node);
+        layerEl.appendChild(resizeHandle);
+
+        layerEl.addEventListener('dblclick', (event) => {
+            if (layer.kind !== 'text') return;
+            event.stopPropagation();
+            _openInlineEditor(layer.text || '', layer.id);
+        });
+
+        layerEl.addEventListener('pointerdown', (event) => {
+            if (event.target.closest('.od-layer-action') || event.target.closest('.od-layer-resize')) return;
+            event.preventDefault();
+            event.stopPropagation();
+            _selectLayer(layer.id);
+            _startDragGesture(event, layer.id);
+        });
+
+        host.appendChild(layerEl);
+    });
+}
+
+function _applyEditorVisuals() {
+    const canvas = _odEl('od-canvas');
+    const bgLayer = _odEl('od-canvas-bg');
+    const sceneLayer = _odEl('od-canvas-scene');
+    const image = _odEl('od-result-img-preview');
+    const frame = _odEl('od-photo-frame');
+    const overlay = _odEl('od-canvas-overlay');
+    if (!canvas || !bgLayer || !sceneLayer || !image || !frame || !overlay) return;
+
+    const ratioPreset = OD_RATIO_PRESETS[OD_EDITOR_STATE.ratio] || OD_RATIO_PRESETS['1:1'];
+    const bgPreset = _getBackgroundPreset();
+    const frameInset = _normalizeFrameInset(OD_EDITOR_STATE.frameInset);
+    const frameRadius = _normalizeFrameRadius(OD_EDITOR_STATE.frameRadius);
+    const imageScale = _normalizeImageScale(OD_EDITOR_STATE.imageScale) / 100;
+    const imageFocusY = _normalizeImageFocusY(OD_EDITOR_STATE.imageFocusY);
+    const overlayStrength = _normalizeOverlayStrength(OD_EDITOR_STATE.overlayStrength);
+
+    canvas.style.aspectRatio = ratioPreset.aspect;
+    canvas.style.setProperty('--od-frame-inset', `${frameInset}px`);
+    canvas.style.setProperty('--od-frame-radius', `${frameRadius}px`);
+    bgLayer.style.background = bgPreset.css;
+    frame.style.background = `rgba(255,255,255,${(0.18 + frameInset / 120).toFixed(3)})`;
+    frame.style.boxShadow = `0 ${Math.round(18 + overlayStrength * 0.08)}px ${Math.round(30 + overlayStrength * 0.18)}px rgba(82, 66, 51, ${(0.16 + overlayStrength / 520).toFixed(3)})`;
+
+    sceneLayer.textContent = bgPreset.group === 'scene' ? (bgPreset.emoji || '') : '';
+    sceneLayer.style.opacity = bgPreset.group === 'scene' ? (0.1 + overlayStrength / 500).toFixed(3) : '0';
+    sceneLayer.style.transform = bgPreset.group === 'scene' ? 'scale(1)' : 'scale(0.96)';
+    sceneLayer.style.textShadow = bgPreset.group === 'scene'
+        ? `0 18px 42px ${_colorWithAlpha(bgPreset.export?.colors?.[0] || '#ffffff', 0.22)}`
+        : 'none';
+    sceneLayer.style.background = bgPreset.group === 'scene'
+        ? `radial-gradient(circle at 18% 82%, ${_colorWithAlpha(bgPreset.export?.colors?.[0] || '#ffffff', 0.22)} 0%, rgba(255,255,255,0) 38%), radial-gradient(circle at 82% 20%, ${_colorWithAlpha(bgPreset.export?.colors?.[1] || bgPreset.export?.colors?.[0] || '#ffffff', 0.16)} 0%, rgba(255,255,255,0) 28%)`
+        : 'transparent';
+
+    const filterCss = _computeFilterCss();
+    image.style.setProperty('--od-filter', filterCss);
+    image.style.setProperty('--od-image-scale', String(imageScale));
+    image.style.setProperty('--od-image-focus-y', `${imageFocusY}%`);
+    image.style.filter = filterCss;
+    overlay.style.background = _buildOverlayCss();
+
+    _renderCanvasLayers();
+    _syncLegacyInputs();
+    _syncTextControls();
+    _syncStageControls();
+}
+
+function _openInlineEditor(initialValue = '', editingLayerId = null) {
+    const modal = _odEl('od-inline-edit');
+    const input = _odEl('od-inline-text-input');
+    if (!modal || !input) return;
+
+    OD_EDITOR_STATE.editingLayerId = editingLayerId;
+    input.value = initialValue || '';
+    modal.classList.remove('hidden');
+
+    window.setTimeout(() => {
+        input.focus();
+        input.select();
+    }, 30);
+}
+
+function _closeInlineEditor() {
+    const modal = _odEl('od-inline-edit');
+    if (modal) {
+        modal.classList.add('hidden');
+    }
+    OD_EDITOR_STATE.editingLayerId = null;
+}
+
+function _confirmInlineEditor() {
+    const input = _odEl('od-inline-text-input');
+    if (!input) return;
+
+    const text = String(input.value || '').trim();
+    const editingLayerId = OD_EDITOR_STATE.editingLayerId;
+    _closeInlineEditor();
+
+    if (!text) return;
+
+    if (editingLayerId) {
+        const layer = _findLayer(editingLayerId);
+        if (layer?.kind === 'text') {
+            layer.text = layer.role === 'hashtag' ? _normalizeHashtag(text) : text;
+            _selectLayer(layer.id, { keepTab: true });
+        }
+        return;
+    }
+
+    const isHashtag = text.startsWith('#');
+    const stylePreset = _getStylePreset(OD_EDITOR_STATE.styleKey);
+    const styleConfig = isHashtag ? (stylePreset.hashtagStyle || {}) : (stylePreset.titleStyle || {});
+    const nextLayer = _buildTextLayer(text, {
+        x: 8 + Math.random() * 8,
+        y: isHashtag ? 76 : 12 + Math.random() * 6,
+        fontFamily: styleConfig.fontFamily || (isHashtag ? 'Manrope' : 'Playfair Display'),
+        fontSize: styleConfig.fontSize ?? (isHashtag ? 14 : 20),
+        color: styleConfig.color || (isHashtag ? 'rgba(255,255,255,0.7)' : '#ffffff'),
+        bold: styleConfig.bold !== undefined ? Boolean(styleConfig.bold) : true,
+        italic: Boolean(styleConfig.italic),
+        shadow: styleConfig.shadow !== undefined ? Boolean(styleConfig.shadow) : true,
+        hasBg: Boolean(styleConfig.hasBg)
+    });
+
+    OD_EDITOR_STATE.layers.push(nextLayer);
+    _selectLayer(nextLayer.id);
+}
+
+function _updateOrCreateRoleLayer(role, nextText) {
+    let layer = _getRoleLayer(role);
+    const stylePreset = _getStylePreset(OD_EDITOR_STATE.styleKey);
+    const styleConfig = role === 'hashtag' ? (stylePreset.hashtagStyle || {}) : (stylePreset.titleStyle || {});
+
+    if (!layer) {
+        layer = role === 'hashtag'
+            ? _buildTextLayer(nextText || '#FitlyLook', {
+                role,
+                x: 8,
+                y: 80,
+                fontFamily: styleConfig.fontFamily || 'Manrope',
+                fontSize: styleConfig.fontSize ?? 14,
+                bold: styleConfig.bold !== undefined ? Boolean(styleConfig.bold) : true,
+                italic: Boolean(styleConfig.italic),
+                color: styleConfig.color || 'rgba(255,255,255,0.7)',
+                shadow: styleConfig.shadow !== undefined ? Boolean(styleConfig.shadow) : true,
+                hasBg: Boolean(styleConfig.hasBg)
+            })
+            : _buildTextLayer(nextText || _getDefaultCanvasTitle(_currentDetailOutfit), {
+                role,
+                x: 8,
+                y: 12,
+                fontFamily: styleConfig.fontFamily || 'Playfair Display',
+                fontSize: styleConfig.fontSize ?? 20,
+                bold: styleConfig.bold !== undefined ? Boolean(styleConfig.bold) : true,
+                italic: Boolean(styleConfig.italic),
+                color: styleConfig.color || '#ffffff',
+                shadow: styleConfig.shadow !== undefined ? Boolean(styleConfig.shadow) : true,
+                hasBg: Boolean(styleConfig.hasBg)
+            });
+        OD_EDITOR_STATE.layers.unshift(layer);
+    }
+
+    layer.text = role === 'hashtag' ? _normalizeHashtag(nextText) : String(nextText || '');
+    return layer;
+}
+
+function _addPresetLayer(text) {
+    const isHashtag = String(text || '').trim().startsWith('#');
+    const stylePreset = _getStylePreset(OD_EDITOR_STATE.styleKey);
+    const styleConfig = isHashtag ? (stylePreset.hashtagStyle || {}) : (stylePreset.titleStyle || {});
+    const layer = _buildTextLayer(text, {
+        x: 8 + Math.random() * 8,
+        y: isHashtag ? 76 : 12 + Math.random() * 6,
+        fontFamily: styleConfig.fontFamily || (isHashtag ? 'Manrope' : 'Playfair Display'),
+        fontSize: styleConfig.fontSize ?? (isHashtag ? 14 : 20),
+        color: styleConfig.color || (isHashtag ? 'rgba(255,255,255,0.7)' : '#ffffff'),
+        bold: styleConfig.bold !== undefined ? Boolean(styleConfig.bold) : true,
+        italic: Boolean(styleConfig.italic),
+        shadow: styleConfig.shadow !== undefined ? Boolean(styleConfig.shadow) : true,
+        hasBg: Boolean(styleConfig.hasBg)
+    });
+
+    OD_EDITOR_STATE.layers.push(layer);
+    _selectLayer(layer.id);
+}
+
+function _addStickerLayer(text, config = {}) {
+    const layer = _buildStickerLayer({
+        text,
+        src: config.src || null,
+        x: config.x,
+        y: config.y,
+        fontSize: config.fontSize
+    });
+
+    OD_EDITOR_STATE.layers.push(layer);
+    _setActiveStickerSelection(config.src ? '' : text);
+    _selectLayer(layer.id, { keepTab: true });
+}
+
+function _startDragGesture(event, layerId) {
+    const canvas = _odEl('od-canvas');
+    const layer = _findLayer(layerId);
+    if (!canvas || !layer) return;
+
+    _odGesture = {
+        type: 'drag',
+        layerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        baseX: layer.x,
+        baseY: layer.y,
+        rect: canvas.getBoundingClientRect()
+    };
+}
+
+function _startResizeGesture(event, layerId) {
+    const canvas = _odEl('od-canvas');
+    const layer = _findLayer(layerId);
+    if (!canvas || !layer) return;
+
+    _selectLayer(layerId, { keepTab: true });
+    _odGesture = {
+        type: 'resize',
+        layerId,
+        startX: event.clientX,
+        startFontSize: layer.fontSize,
+        rect: canvas.getBoundingClientRect()
+    };
+}
+
+function _onGlobalPointerMove(event) {
+    if (!_odGesture) return;
+
+    const layer = _findLayer(_odGesture.layerId);
+    if (!layer) return;
+
+    if (_odGesture.type === 'drag') {
+        const deltaXPct = ((event.clientX - _odGesture.startX) / _odGesture.rect.width) * 100;
+        const deltaYPct = ((event.clientY - _odGesture.startY) / _odGesture.rect.height) * 100;
+        layer.x = _clampPercent(_odGesture.baseX + deltaXPct, layer.x);
+        layer.y = _clampPercent(_odGesture.baseY + deltaYPct, layer.y);
+    } else if (_odGesture.type === 'resize') {
+        const delta = (event.clientX - _odGesture.startX) * 0.28;
+        const minSize = layer.kind === 'sticker' ? 16 : 8;
+        const maxSize = layer.kind === 'sticker' ? 120 : 96;
+        layer.fontSize = _clamp(_odGesture.startFontSize + delta, minSize, maxSize);
+    }
+
+    _renderCanvasLayers();
+    _syncLegacyInputs();
+    _syncTextControls();
+}
+
+function _onGlobalPointerUp() {
+    _odGesture = null;
+}
+
+function _drawCoverImage(ctx, img, targetX, targetY, targetWidth, targetHeight, options = {}) {
+    const imageRatio = img.width / img.height;
+    const targetRatio = targetWidth / targetHeight;
+    const scale = _normalizeImageScale(options.imageScale ?? OD_EDITOR_STATE.imageScale) / 100;
+    const imageFocusY = _normalizeImageFocusY(options.imageFocusY ?? OD_EDITOR_STATE.imageFocusY) / 100;
+    let drawWidth = targetWidth;
+    let drawHeight = targetHeight;
+
+    if (imageRatio > targetRatio) {
+        drawHeight = targetHeight;
+        drawWidth = targetHeight * imageRatio;
+    } else {
+        drawWidth = targetWidth;
+        drawHeight = targetWidth / imageRatio;
+    }
+
+    drawWidth *= scale;
+    drawHeight *= scale;
+
+    const overflowX = Math.max(0, drawWidth - targetWidth);
+    const overflowY = Math.max(0, drawHeight - targetHeight);
+    const drawX = targetX - overflowX / 2;
+    const drawY = targetY - overflowY * imageFocusY;
+
+    ctx.drawImage(img, drawX, drawY, drawWidth, drawHeight);
+}
+
+function _roundedRectPath(ctx, x, y, width, height, radius) {
+    const nextRadius = Math.max(0, Math.min(radius, width / 2, height / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + nextRadius, y);
+    ctx.lineTo(x + width - nextRadius, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + nextRadius);
+    ctx.lineTo(x + width, y + height - nextRadius);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - nextRadius, y + height);
+    ctx.lineTo(x + nextRadius, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - nextRadius);
+    ctx.lineTo(x, y + nextRadius);
+    ctx.quadraticCurveTo(x, y, x + nextRadius, y);
+    ctx.closePath();
+}
+
+function _clipRoundedRect(ctx, x, y, width, height, radius) {
+    _roundedRectPath(ctx, x, y, width, height, radius);
+    ctx.clip();
+}
+
+function _fillRoundedRect(ctx, x, y, width, height, radius, fillStyle) {
+    ctx.save();
+    _roundedRectPath(ctx, x, y, width, height, radius);
+    ctx.fillStyle = fillStyle;
+    ctx.fill();
+    ctx.restore();
+}
+
+function _loadImage(src) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
+    });
+}
+
+function _drawBackground(ctx, width, height) {
+    const preset = _getBackgroundPreset();
+    const exportDef = preset.export;
+
+    if (!exportDef) {
+        ctx.fillStyle = '#f5f5f5';
+        ctx.fillRect(0, 0, width, height);
+        return;
+    }
+
+    if (exportDef.kind === 'solid') {
+        ctx.fillStyle = exportDef.color || '#f5f5f5';
+        ctx.fillRect(0, 0, width, height);
+        return;
+    }
+
+    const colors = Array.isArray(exportDef.colors) ? exportDef.colors : ['#f5f5f5', '#ffffff'];
+    const gradient = ctx.createLinearGradient(0, 0, width, height);
+    const lastIndex = Math.max(colors.length - 1, 1);
+    colors.forEach((color, index) => {
+        gradient.addColorStop(index / lastIndex, color);
+    });
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+}
+
+function _drawSceneDecoration(ctx, width, height) {
+    const preset = _getBackgroundPreset();
+    if (preset.group !== 'scene' || !preset.emoji) return;
+
+    ctx.save();
+    const colors = Array.isArray(preset.export?.colors) ? preset.export.colors : ['#ffffff', '#ffffff'];
+    const leftGlow = ctx.createRadialGradient(width * 0.18, height * 0.82, 0, width * 0.18, height * 0.82, width * 0.34);
+    leftGlow.addColorStop(0, _colorWithAlpha(colors[0], 0.18));
+    leftGlow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = leftGlow;
+    ctx.fillRect(0, 0, width, height);
+
+    const rightGlow = ctx.createRadialGradient(width * 0.82, height * 0.2, 0, width * 0.82, height * 0.2, width * 0.26);
+    rightGlow.addColorStop(0, _colorWithAlpha(colors[1] || colors[0], 0.12));
+    rightGlow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = rightGlow;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.globalAlpha = 0.1;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${Math.round(Math.min(width, height) * 0.22)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    ctx.fillText(preset.emoji, width / 2, height / 2);
+    ctx.restore();
+}
+
+function _drawCanvasOverlay(ctx, width, height) {
+    const tone = _getOverlayTone();
+    const intensity = _normalizeOverlayStrength(OD_EDITOR_STATE.overlayStrength) / 100;
+
+    ctx.save();
+
+    const highlight = ctx.createRadialGradient(width * 0.18, height * 0.14, 0, width * 0.18, height * 0.14, width * 0.56);
+    highlight.addColorStop(0, _colorWithAlpha(tone.highlight, 0.16 + intensity * 0.18));
+    highlight.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = highlight;
+    ctx.fillRect(0, 0, width, height);
+
+    const wash = ctx.createRadialGradient(width * 0.82, height * 0.82, 0, width * 0.82, height * 0.82, width * 0.52);
+    wash.addColorStop(0, _colorWithAlpha(tone.wash, 0.08 + intensity * 0.18));
+    wash.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, width, height);
+
+    const overlay = ctx.createLinearGradient(0, 0, 0, height);
+    overlay.addColorStop(0, _colorWithAlpha(tone.accent || tone.highlight, 0.04 + intensity * 0.06));
+    overlay.addColorStop(0.38, 'rgba(255,255,255,0)');
+    overlay.addColorStop(1, _colorWithAlpha(tone.shadow, 0.16 + intensity * 0.22));
+    ctx.fillStyle = overlay;
+    ctx.fillRect(0, 0, width, height);
+
+    const vignette = ctx.createRadialGradient(
+        width * 0.5,
+        height * 0.46,
+        Math.min(width, height) * 0.24,
+        width * 0.5,
+        height * 0.46,
+        Math.max(width, height) * 0.88
+    );
+    vignette.addColorStop(0, 'rgba(255,255,255,0)');
+    vignette.addColorStop(1, _colorWithAlpha(tone.vignette, 0.08 + intensity * 0.18));
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+}
+
+function _drawTextLayer(ctx, layer, canvasWidth, canvasHeight) {
+    if (!layer.text) return;
+
+    const scale = canvasWidth / OD_PREVIEW_CANVAS_WIDTH;
+    const x = Math.round(canvasWidth * (layer.x / 100));
+    const y = Math.round(canvasHeight * (layer.y / 100));
+    const fontSize = Math.round(layer.fontSize * scale);
+    const lines = String(layer.text).split('\n');
+    const lineHeight = Math.round(fontSize * 1.2);
+    const padX = Math.round(fontSize * 0.35);
+    const padY = Math.round(fontSize * 0.22);
+
+    ctx.save();
+    ctx.font = `${layer.italic ? 'italic ' : ''}${layer.bold ? '700' : '500'} ${fontSize}px "${layer.fontFamily}", ${layer.fontFamily === 'Playfair Display' || layer.fontFamily === 'Cormorant Garamond' ? 'serif' : 'sans-serif'}`;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+
+    const maxTextWidth = Math.max(...lines.map((line) => ctx.measureText(line).width), 0);
+
+    if (layer.hasBg) {
+        _fillRoundedRect(
+            ctx,
+            x - padX,
+            y - padY,
+            maxTextWidth + padX * 2,
+            lineHeight * lines.length + padY * 2,
+            Math.round(fontSize * 0.36),
+            'rgba(17, 24, 39, 0.45)'
+        );
+    }
+
+    if (layer.shadow) {
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.42)';
+        ctx.shadowBlur = Math.round(fontSize * 0.22);
+        ctx.shadowOffsetY = Math.max(1, Math.round(fontSize * 0.08));
+    }
+
+    ctx.fillStyle = layer.color || '#ffffff';
+    lines.forEach((line, index) => {
+        ctx.fillText(line, x, y + index * lineHeight);
+    });
+    ctx.restore();
+}
+
+async function _drawStickerLayer(ctx, layer, canvasWidth, canvasHeight) {
+    const scale = canvasWidth / OD_PREVIEW_CANVAS_WIDTH;
+    const x = Math.round(canvasWidth * (layer.x / 100));
+    const y = Math.round(canvasHeight * (layer.y / 100));
+    const stickerSize = Math.round(layer.fontSize * scale);
+
+    if (layer.src) {
+        const stickerImg = await _loadImage(layer.src);
+        ctx.save();
+        ctx.drawImage(stickerImg, x, y, stickerSize * 1.45, stickerSize * 1.45);
+        ctx.restore();
+        return;
+    }
+
+    if (!layer.text) return;
+
+    ctx.save();
+    if (layer.shadow) {
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.28)';
+        ctx.shadowBlur = Math.round(stickerSize * 0.18);
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `${stickerSize}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    ctx.fillText(layer.text, x, y);
+    ctx.restore();
+}
+
+function _canvasToBlob(canvas) {
+    return new Promise((resolve) => {
+        canvas.toBlob((blob) => resolve(blob), 'image/png');
+    });
+}
+
+async function _renderEditedOutfitBlob() {
+    if (!_currentDetailOutfit?.imageUrl) return null;
+
+    const ratioPreset = OD_RATIO_PRESETS[OD_EDITOR_STATE.ratio] || OD_RATIO_PRESETS['1:1'];
+    const width = ratioPreset.width;
+    const height = ratioPreset.height;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    _drawBackground(ctx, width, height);
+    _drawSceneDecoration(ctx, width, height);
+
+    const frameInset = Math.round(width * (_normalizeFrameInset(OD_EDITOR_STATE.frameInset) / OD_PREVIEW_CANVAS_WIDTH));
+    const frameRadius = Math.round(width * (_normalizeFrameRadius(OD_EDITOR_STATE.frameRadius) / OD_PREVIEW_CANVAS_WIDTH));
+    const photoX = frameInset;
+    const photoY = frameInset;
+    const photoWidth = width - frameInset * 2;
+    const photoHeight = height - frameInset * 2;
+
+    try {
+        const img = await _loadImage(_currentDetailOutfit.imageUrl);
+        ctx.save();
+        ctx.shadowColor = _colorWithAlpha('#20110c', 0.16 + _normalizeOverlayStrength(OD_EDITOR_STATE.overlayStrength) / 520);
+        ctx.shadowBlur = Math.round(width * 0.045);
+        ctx.shadowOffsetY = Math.round(width * 0.018);
+        _roundedRectPath(ctx, photoX, photoY, photoWidth, photoHeight, frameRadius);
+        ctx.fillStyle = _colorWithAlpha('#ffffff', 0.18 + _normalizeFrameInset(OD_EDITOR_STATE.frameInset) / 120);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        _clipRoundedRect(ctx, photoX, photoY, photoWidth, photoHeight, frameRadius);
+        const filterCss = _computeFilterCss();
+        ctx.filter = filterCss === 'none' ? 'none' : filterCss;
+        _drawCoverImage(ctx, img, photoX, photoY, photoWidth, photoHeight, {
+            imageScale: OD_EDITOR_STATE.imageScale,
+            imageFocusY: OD_EDITOR_STATE.imageFocusY
+        });
+        ctx.restore();
+        ctx.filter = 'none';
+    } catch (err) {
+        console.warn('[OutfitDetail] Failed loading image for export:', err);
+    }
+
+    _drawCanvasOverlay(ctx, width, height);
+
+    for (const layer of OD_EDITOR_STATE.layers) {
+        if (layer.kind === 'sticker') {
+            await _drawStickerLayer(ctx, layer, width, height);
+        } else {
+            _drawTextLayer(ctx, layer, width, height);
+        }
+    }
+
+    return _canvasToBlob(canvas);
+}
+
+function _downloadBlob(blob, name) {
+    if (!blob) return;
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+}
+
+function _setSaveButtonState(isPending) {
+    const saveBtn = _odEl('od-save-btn');
+    if (!saveBtn) return;
+
+    saveBtn.disabled = isPending;
+    saveBtn.textContent = isPending ? 'Đang lưu...' : 'Lưu';
+}
+
+async function _renameOutfitIfNeeded() {
+    if (!_currentDetailOutfit?.id) return { success: true };
+
+    const nextName = _sanitizeDraftText(OD_EDITOR_STATE.outfitName, _getDefaultOutfitName(_currentDetailOutfit));
+    const currentName = _sanitizeDraftText(_currentDetailOutfit.name, _getDefaultOutfitName(_currentDetailOutfit));
+
+    if (nextName === currentName) {
+        return { success: true, skipped: true };
+    }
+
+    try {
+        const response = await chrome.runtime.sendMessage({
+            type: 'RENAME_OUTFIT',
+            data: { id: _currentDetailOutfit.id, name: nextName }
+        });
+
+        if (response?.success) {
+            _currentDetailOutfit.name = nextName;
+            if (typeof window.patchAllOutfitRecord === 'function') {
+                window.patchAllOutfitRecord(_currentDetailOutfit.id, { name: nextName });
+            }
+            if (typeof window.renderCreatedOutfitsList === 'function') {
+                window.renderCreatedOutfitsList();
+            }
+            return { success: true };
+        }
+
+        return { success: false, error: response?.error || 'RENAME_FAILED' };
+    } catch (error) {
+        return { success: false, error: error?.message || 'RENAME_FAILED' };
+    }
+}
+
+async function odSaveChanges() {
+    if (_odSavePending || !_currentDetailOutfit) return false;
+
+    _odSavePending = true;
+    _setSaveButtonState(true);
+
+    try {
+        await _persistCurrentDraft();
+
+        const renameResult = await _renameOutfitIfNeeded();
+        if (!renameResult.success) {
+            _odToast('Đã lưu bố cục, nhưng chưa thể đổi tên outfit.', 'warning');
+            return false;
+        }
+
+        _odToast('Đã lưu studio outfit.', 'success');
+        return true;
+    } catch (error) {
+        console.error('[OutfitDetail] Save failed:', error);
+        _odToast(_odT('error_generic', 'Có lỗi xảy ra. Vui lòng thử lại.'), 'error');
+        return false;
+    } finally {
+        _odSavePending = false;
+        _setSaveButtonState(false);
+    }
+}
+
+async function _confirmDeleteCurrentOutfit() {
+    if (typeof showConfirmDialog === 'function') {
+        return showConfirmDialog({
+            type: 'delete',
+            title: 'Xóa outfit này?',
+            message: 'Outfit sẽ bị xóa vĩnh viễn và không thể khôi phục.',
+            confirmText: 'Xóa',
+            cancelText: 'Hủy'
+        });
+    }
+
+    return window.confirm('Xóa outfit này? Outfit sẽ bị xóa vĩnh viễn.');
+}
+
+async function retryOutfit(outfit) {
+    if (!outfit) return false;
+
+    if (outfit.modelUrl) {
+        state.modelImage = outfit.modelUrl;
+    }
+
+    if (outfit.clothingUrl) {
+        state.clothingImage = outfit.clothingUrl;
+        state.clothingSourceUrl = outfit.sourceUrl || null;
+        state.selectedItems = [{
+            id: `retry_${Date.now()}`,
+            imageUrl: outfit.clothingUrl,
+            category: 'top',
+            name: outfit.name || 'Retry',
+            sourceUrl: outfit.sourceUrl || null
+        }];
+    }
+
+    closeOutfitDetail();
+
+    const wardrobeSection = _odEl('wardrobe-section');
+    if (wardrobeSection) wardrobeSection.classList.add('hidden');
+
+    const mainContent = _odEl('main-content');
+    if (mainContent) mainContent.classList.remove('hidden');
+
+    if (window.updateUI) updateUI();
+
+    if (state.modelImage && (state.selectedItems.length > 0 || state.clothingImage)) {
+        _odToast('Đã nạp lại model và outfit. Bấm "Thử đồ" để tạo kết quả mới.', 'info');
+        return true;
+    }
+
+    _odToast('Thiếu ảnh model hoặc quần áo để thử lại.', 'warning');
+    return false;
+}
+
+function _handleCustomStickerUpload(file) {
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (loadEvent) => {
+        const img = new Image();
+        img.onload = () => {
+            const maxSize = 256;
+            let { width, height } = img;
+            if (width > maxSize || height > maxSize) {
+                const scale = Math.min(maxSize / width, maxSize / height);
+                width *= scale;
+                height *= scale;
+            }
+
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = width;
+            tempCanvas.height = height;
+            const tempContext = tempCanvas.getContext('2d');
+            if (tempContext) {
+                tempContext.drawImage(img, 0, 0, width, height);
+            }
+
+            _addStickerLayer('', {
+                src: tempCanvas.toDataURL('image/png'),
+                fontSize: 40,
+                x: 64,
+                y: 58
+            });
+        };
+        img.src = loadEvent.target?.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+function _initOutfitDetailEditorBindings() {
+    if (_odBindingsInitialized) return;
+    _odBindingsInitialized = true;
+
+    _odEl('od-back-btn')?.addEventListener('click', closeOutfitDetail);
+    _odEl('od-save-btn')?.addEventListener('click', () => {
+        odSaveChanges().catch((error) => {
+            console.error('[OutfitDetail] Save button failed:', error);
+        });
+    });
+    _odEl('od-delete-btn')?.addEventListener('click', () => {
+        odDelete().catch((error) => {
+            console.error('[OutfitDetail] Delete button failed:', error);
+        });
+    });
+    _odEl('od-download-btn')?.addEventListener('click', () => {
+        odDownload().catch((error) => {
+            console.error('[OutfitDetail] Download button failed:', error);
+        });
+    });
+    _odEl('od-share-btn')?.addEventListener('click', odShare);
+    _odEl('od-canvas-deselect')?.addEventListener('click', () => {
+        _deselectAll();
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-ratio-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            _setActiveRatio(btn.dataset.ratio);
+            _applyEditorVisuals();
+        });
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-style-card').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            _applyStylePreset(btn.dataset.styleKey);
+        });
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-tool-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            _setActiveTab(btn.dataset.target);
+        });
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-bg-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            _setActiveBg(btn.dataset.bgKey);
+            _applyEditorVisuals();
+        });
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-filter-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            _setActiveFilter(btn.dataset.filterKey);
+            if (OD_EDITOR_STATE.filterKey === 'none') {
+                OD_EDITOR_STATE.filterStrength = 0;
+            } else if (_clampStrength(OD_EDITOR_STATE.filterStrength) < 12) {
+                OD_EDITOR_STATE.filterStrength = 62;
+            }
+            _applyEditorVisuals();
+        });
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-sticker-chip[data-sticker-value]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const stickerValue = String(btn.dataset.stickerValue || '');
+            if (!stickerValue) return;
+            _addStickerLayer(stickerValue, {
+                x: 64,
+                y: 58
+            });
+        });
+    });
+
+    _odEl('od-sticker-upload')?.addEventListener('change', (event) => {
+        const file = event.target.files?.[0];
+        _handleCustomStickerUpload(file);
+        event.target.value = '';
+    });
+
+    _odEl('od-outfit-name-input')?.addEventListener('input', (event) => {
+        OD_EDITOR_STATE.outfitName = String(event.target.value || '');
+    });
+
+    _odEl('od-main-text-input')?.addEventListener('input', (event) => {
+        const layer = _updateOrCreateRoleLayer('title', String(event.target.value || ''));
+        _selectLayer(layer.id);
+    });
+
+    _odEl('od-hashtag-input')?.addEventListener('input', (event) => {
+        const layer = _updateOrCreateRoleLayer('hashtag', String(event.target.value || ''));
+        _selectLayer(layer.id, { keepTab: true });
+    });
+
+    _odEl('od-font-select')?.addEventListener('change', (event) => {
+        const selectedTextLayer = _getSelectedTextLayer() || _getPrimaryTitleLayer();
+        if (!selectedTextLayer) return;
+        selectedTextLayer.fontFamily = _normalizeFontFamily(event.target.value);
+        _renderCanvasLayers();
+        _syncLegacyInputs();
+        _syncTextControls();
+    });
+
+    _odEl('od-filter-strength')?.addEventListener('input', (event) => {
+        OD_EDITOR_STATE.filterStrength = _clampStrength(event.target.value);
+        _applyEditorVisuals();
+    });
+
+    _odEl('od-image-scale-slider')?.addEventListener('input', (event) => {
+        OD_EDITOR_STATE.imageScale = _normalizeImageScale(event.target.value);
+        _applyEditorVisuals();
+    });
+
+    _odEl('od-image-focus-slider')?.addEventListener('input', (event) => {
+        OD_EDITOR_STATE.imageFocusY = _normalizeImageFocusY(event.target.value);
+        _applyEditorVisuals();
+    });
+
+    _odEl('od-frame-inset-slider')?.addEventListener('input', (event) => {
+        OD_EDITOR_STATE.frameInset = _normalizeFrameInset(event.target.value);
+        _applyEditorVisuals();
+    });
+
+    _odEl('od-overlay-strength-slider')?.addEventListener('input', (event) => {
+        OD_EDITOR_STATE.overlayStrength = _normalizeOverlayStrength(event.target.value);
+        _applyEditorVisuals();
+    });
+
+    _odEl('od-add-text-btn')?.addEventListener('click', () => {
+        _openInlineEditor('', null);
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-suggestion-pill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const text = String(btn.textContent || '').trim();
+            if (!text) return;
+            _addPresetLayer(text);
+        });
+    });
+
+    _odEl('od-size-slider')?.addEventListener('input', (event) => {
+        const selectedTextLayer = _getSelectedTextLayer();
+        if (!selectedTextLayer) return;
+        selectedTextLayer.fontSize = _clamp(event.target.value, 8, 96);
+        _renderCanvasLayers();
+        _syncLegacyInputs();
+        _syncTextControls();
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-font-pill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const selectedTextLayer = _getSelectedTextLayer();
+            if (!selectedTextLayer) return;
+            selectedTextLayer.fontFamily = _normalizeFontFamily(btn.dataset.font);
+            _renderCanvasLayers();
+            _syncLegacyInputs();
+            _syncTextControls();
+        });
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-color-swatch').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const selectedTextLayer = _getSelectedTextLayer();
+            if (!selectedTextLayer) return;
+            selectedTextLayer.color = btn.dataset.color || '#ffffff';
+            _renderCanvasLayers();
+            _syncLegacyInputs();
+            _syncTextControls();
+        });
+    });
+
+    _odEl('od-style-bold')?.addEventListener('click', () => {
+        const selectedTextLayer = _getSelectedTextLayer();
+        if (!selectedTextLayer) return;
+        selectedTextLayer.bold = !selectedTextLayer.bold;
+        _renderCanvasLayers();
+        _syncTextControls();
+    });
+
+    _odEl('od-style-italic')?.addEventListener('click', () => {
+        const selectedTextLayer = _getSelectedTextLayer();
+        if (!selectedTextLayer) return;
+        selectedTextLayer.italic = !selectedTextLayer.italic;
+        _renderCanvasLayers();
+        _syncTextControls();
+    });
+
+    _odEl('od-style-shadow')?.addEventListener('click', () => {
+        const selectedTextLayer = _getSelectedTextLayer();
+        if (!selectedTextLayer) return;
+        selectedTextLayer.shadow = !selectedTextLayer.shadow;
+        _renderCanvasLayers();
+        _syncTextControls();
+    });
+
+    _odEl('od-style-bg')?.addEventListener('click', () => {
+        const selectedTextLayer = _getSelectedTextLayer();
+        if (!selectedTextLayer) return;
+        selectedTextLayer.hasBg = !selectedTextLayer.hasBg;
+        _renderCanvasLayers();
+        _syncTextControls();
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-align-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const selectedTextLayer = _getSelectedTextLayer();
+            if (!selectedTextLayer) return;
+            selectedTextLayer.align = btn.dataset.align || 'left';
+            _renderCanvasLayers();
+            _syncTextControls();
+        });
+    });
+
+    _odEl('od-inline-cancel-btn')?.addEventListener('click', _closeInlineEditor);
+    _odEl('od-inline-confirm-btn')?.addEventListener('click', _confirmInlineEditor);
+    _odEl('od-inline-text-input')?.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            _confirmInlineEditor();
+        }
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            _closeInlineEditor();
+        }
+    });
+
+    _odEl('od-result-img-preview')?.addEventListener('dragstart', (event) => event.preventDefault());
+
+    document.removeEventListener('pointermove', _onGlobalPointerMove);
+    document.removeEventListener('pointerup', _onGlobalPointerUp);
+    document.removeEventListener('pointercancel', _onGlobalPointerUp);
+    document.addEventListener('pointermove', _onGlobalPointerMove);
+    document.addEventListener('pointerup', _onGlobalPointerUp);
+    document.addEventListener('pointercancel', _onGlobalPointerUp);
+}
+
+async function _loadEditorStateFromOutfit(outfit) {
+    const savedDraft = await _loadSavedDraft(outfit?.id);
+    _hydrateEditorState(outfit, savedDraft);
+
+    _setActiveRatio(OD_EDITOR_STATE.ratio);
+    _setActiveTab(OD_EDITOR_STATE.activeTab);
+    _setActiveStylePreset(OD_EDITOR_STATE.styleKey);
+    _setActiveBg(OD_EDITOR_STATE.bgKey);
+    _setActiveFilter(OD_EDITOR_STATE.filterKey);
+    _setActiveStickerSelection(OD_EDITOR_STATE.stickerSelection);
+    _syncOverviewMeta();
+    _applyEditorVisuals();
+}
+
+async function openOutfitDetail(outfit) {
+    if (!outfit || !outfit.imageUrl) return;
+    _initOutfitDetailEditorBindings();
+
+    _currentDetailOutfit = { ...outfit };
+    const panel = _odEl('outfit-detail-panel');
+    if (!panel) return;
+
+    const resultImg = _odEl('od-result-img-preview');
+    if (resultImg) {
+        resultImg.style.color = 'transparent';
+        resultImg.src = outfit.imageUrl;
+        resultImg.alt = outfit.name || 'Outfit result';
+        resultImg.onload = function onImageLoad() {
+            this.style.color = '';
+        };
+        resultImg.onerror = function onImageError() {
+            if (window.fixBrokenImage) fixBrokenImage(this);
+        };
+    }
+
+    panel.classList.remove('hidden');
+
+    const outfitsContainer = _odEl('wardrobe-outfits-container');
+    if (outfitsContainer) outfitsContainer.classList.add('hidden');
+
+    try {
+        await _loadEditorStateFromOutfit(_currentDetailOutfit);
+    } catch (error) {
+        console.error('[OutfitDetail] Failed to load draft:', error);
+        _hydrateEditorState(_currentDetailOutfit, null);
+        _syncOverviewMeta();
+        _applyEditorVisuals();
+    }
+
+    const bodyEl = panel.querySelector('.od-body-v2');
+    if (bodyEl && typeof bodyEl.scrollTo === 'function') {
+        bodyEl.scrollTo({ top: 0, behavior: 'auto' });
+    } else if (bodyEl) {
+        bodyEl.scrollTop = 0;
+    }
+}
+
+function closeOutfitDetail() {
+    const panel = _odEl('outfit-detail-panel');
+    if (panel) panel.classList.add('hidden');
+
+    const outfitsContainer = _odEl('wardrobe-outfits-container');
+    if (outfitsContainer) outfitsContainer.classList.remove('hidden');
+
+    _currentDetailOutfit = null;
+    _odGesture = null;
+    _deselectAll();
+    _closeInlineEditor();
+    _setSaveButtonState(false);
+    _odSavePending = false;
+}
+
+async function odDownload() {
+    if (!_currentDetailOutfit?.imageUrl) return;
+
+    try {
+        const blob = await _renderEditedOutfitBlob();
+        if (!blob) throw new Error('Cannot create export blob');
+
+        const exportName = _safeFileName(
+            OD_EDITOR_STATE.outfitName || _getPrimaryTitleLayer()?.text || _currentDetailOutfit.name,
+            'fitly-look'
+        );
+        _downloadBlob(blob, `${exportName}-${Date.now()}.png`);
+        _odToast(_odT('image_downloaded', 'Đã tải ảnh về!'), 'success');
+    } catch (error) {
+        console.error('[OutfitDetail] Download failed:', error);
+        _odToast(_odT('error_generic', 'Có lỗi xảy ra. Vui lòng thử lại.'), 'error');
+    }
+}
+
+async function odShare() {
+    if (!_currentDetailOutfit?.imageUrl) return;
+
+    try {
+        const blob = await _renderEditedOutfitBlob();
+        if (!blob) throw new Error('Cannot create share blob');
+
+        const primaryTitle = _getPrimaryTitleLayer()?.text || 'Fitly studio';
+        const fileName = `${_safeFileName(OD_EDITOR_STATE.outfitName || _currentDetailOutfit.name, 'fitly-look')}-${Date.now()}.png`;
+        const file = new File([blob], fileName, { type: 'image/png' });
+        const canShareFile = typeof navigator !== 'undefined'
+            && typeof navigator.share === 'function'
+            && typeof navigator.canShare === 'function'
+            && navigator.canShare({ files: [file] });
+
+        if (canShareFile) {
+            await navigator.share({
+                title: OD_EDITOR_STATE.outfitName || _currentDetailOutfit.name || 'Fitly Look',
+                text: primaryTitle,
+                files: [file]
+            });
+            _odToast(_odT('shared_success', 'Đã chia sẻ!'), 'success');
+            return;
+        }
+
+        if (window.openShareModal) {
+            const tempUrl = URL.createObjectURL(blob);
+            openShareModal(tempUrl, OD_EDITOR_STATE.outfitName || 'Fitly Look');
+            setTimeout(() => URL.revokeObjectURL(tempUrl), 15000);
+            _odToast('Đã mở hộp chia sẻ.', 'success');
+            return;
+        }
+
+        _downloadBlob(blob, fileName);
+        _odToast('Trình duyệt chưa hỗ trợ share file. Ảnh đã được tải về để bạn chia sẻ thủ công.', 'info');
+    } catch (error) {
+        if (error?.name === 'AbortError') return;
+        console.error('[OutfitDetail] Share failed:', error);
+        _odToast(_odT('cannot_share', 'Không thể chia sẻ'), 'error');
+    }
+}
+
+function odRetry() {
+    if (!_currentDetailOutfit) return;
+    retryOutfit(_currentDetailOutfit);
+}
+
+async function odDelete() {
+    if (!_currentDetailOutfit) return;
+
+    const confirmed = await _confirmDeleteCurrentOutfit();
+    if (!confirmed) return;
+
+    const id = _currentDetailOutfit.id;
+    closeOutfitDetail();
+
+    if (window.deleteOutfit) {
+        await deleteOutfit(id);
+    }
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', _initOutfitDetailEditorBindings);
+} else {
+    _initOutfitDetailEditorBindings();
+}
+
+window.openOutfitDetail = openOutfitDetail;
+window.closeOutfitDetail = closeOutfitDetail;
+window.odDownload = odDownload;
+window.odShare = odShare;
+window.odRetry = odRetry;
+window.odDelete = odDelete;
+window.odSaveChanges = odSaveChanges;
+window.retryOutfit = retryOutfit;

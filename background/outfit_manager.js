@@ -29,6 +29,7 @@ import { log } from './debug_logger.js';
 
 const LOCAL_OUTFITS_KEY = 'fitly_saved_outfits';
 const LOCAL_DELETED_IDS_KEY = 'fitly_deleted_outfit_ids';
+const LOCAL_DELETED_URLS_KEY = 'fitly_deleted_outfit_urls';
 const MAX_LOCAL_OUTFITS = 50;
 
 // ============================================================================
@@ -86,6 +87,58 @@ async function clearDeletedIds() {
     }
 }
 
+/** Load locally persisted deleted image URLs (tombstone set for tryon_history items) */
+async function loadDeletedUrls() {
+    try {
+        const data = await chrome.storage.local.get([LOCAL_DELETED_URLS_KEY]);
+        return new Set(data[LOCAL_DELETED_URLS_KEY] || []);
+    } catch (e) {
+        return new Set();
+    }
+}
+
+/** Persist a deleted image URL to tombstone set */
+async function addDeletedUrl(imageUrl) {
+    if (!imageUrl) return;
+    try {
+        // Normalize URL for matching (strip signed token query params)
+        const normalized = normalizeImageUrl(imageUrl);
+        if (!normalized) return;
+        const urls = await loadDeletedUrls();
+        urls.add(normalized);
+        // Keep max 200 tombstones to prevent unbounded growth
+        const arr = [...urls].slice(-200);
+        await chrome.storage.local.set({ [LOCAL_DELETED_URLS_KEY]: arr });
+    } catch (e) {
+        console.warn('[OutfitManager] Failed to persist deleted URL:', e.message);
+    }
+}
+
+async function loadDeletionTombstones() {
+    try {
+        const data = await chrome.storage.local.get([LOCAL_DELETED_IDS_KEY, LOCAL_DELETED_URLS_KEY]);
+        return {
+            deletedIds: new Set(data[LOCAL_DELETED_IDS_KEY] || []),
+            deletedUrls: new Set(data[LOCAL_DELETED_URLS_KEY] || [])
+        };
+    } catch (e) {
+        return {
+            deletedIds: new Set(),
+            deletedUrls: new Set()
+        };
+    }
+}
+
+function filterDeletedOutfits(outfits, deletedIds, deletedUrls) {
+    if (!Array.isArray(outfits) || outfits.length === 0) return [];
+    return outfits.filter(outfit => {
+        if (deletedIds.has(String(outfit?.id))) return false;
+        const imageUrl = outfit?.result_image_url;
+        if (imageUrl && deletedUrls.has(normalizeImageUrl(imageUrl))) return false;
+        return true;
+    });
+}
+
 // ============================================================================
 // SAVE OUTFIT
 // ============================================================================
@@ -111,6 +164,13 @@ export async function handleSaveOutfit(data) {
         source_type: data.source_type || 'tryon',
         source_url: data.source_url || null,
     };
+
+    // Skip saving if this result was already deleted/refunded locally.
+    const deletedUrls = await loadDeletedUrls();
+    if (outfitPayload.result_image_url && deletedUrls.has(normalizeImageUrl(outfitPayload.result_image_url))) {
+        log('[OutfitManager] Skip save for tombstoned result URL');
+        return { success: true, skippedDeleted: true };
+    }
 
     if (demoMode) {
         // Demo mode: in-memory + local storage
@@ -239,10 +299,15 @@ export async function handleSaveOutfit(data) {
 export async function handleGetOutfits(data = {}) {
     const limit = Math.min(data?.limit || 20, 50);
     const demoMode = await isDemoMode();
+    const { deletedIds, deletedUrls } = await loadDeletionTombstones();
 
     if (demoMode) {
         const localOutfits = await loadLocalOutfits();
-        const merged = mergeAndDedup([...localOutfits, ...demoState.outfits]);
+        const merged = filterDeletedOutfits(
+            mergeAndDedup([...localOutfits, ...demoState.outfits]),
+            deletedIds,
+            deletedUrls
+        );
         return { success: true, outfits: merged.slice(0, limit), total: merged.length };
     }
 
@@ -277,13 +342,19 @@ export async function handleGetOutfits(data = {}) {
                 (!o.result_image_url || !cloudImageUrls.has(o.result_image_url)) &&
                 (o.id?.startsWith('outfit-local-') || o.id?.startsWith('outfit-'))  // chỉ giữ offline-created
             );
-            const merged = mergeAndDedup([...cloudOutfits, ...localOnly]);
+            const merged = filterDeletedOutfits(
+                mergeAndDedup([...cloudOutfits, ...localOnly]),
+                deletedIds,
+                deletedUrls
+            );
 
             // Sync local cache = cloud truth + offline-only
             await saveLocalOutfits(merged.slice(0, MAX_LOCAL_OUTFITS));
 
-            // Cloud sync succeeded — clear tombstones (cloud is source of truth)
-            await clearDeletedIds();
+            // NOTE: Do NOT clear ID tombstones (clearDeletedIds) here.
+            // tryon_history items share IDs that differ from saved_outfits IDs,
+            // and loadResults() uses these tombstones to filter resurrection.
+            // Tombstones are capped at 200 entries to prevent unbounded growth.
 
             return { success: true, outfits: merged.slice(0, limit), total: merged.length };
         } else {
@@ -293,10 +364,9 @@ export async function handleGetOutfits(data = {}) {
         }
     } catch (error) {
         console.warn('[OutfitManager] GET_OUTFITS fallback to local:', error.message);
-        // Fallback: local storage only — filter out locally-tracked deleted IDs
+        // Fallback: local storage only — filter out tombstoned IDs/URLs
         const localOutfits = await loadLocalOutfits();
-        const deletedIds = await loadDeletedIds();
-        const filtered = localOutfits.filter(o => !deletedIds.has(String(o.id)));
+        const filtered = filterDeletedOutfits(localOutfits, deletedIds, deletedUrls);
         return { success: true, outfits: filtered.slice(0, limit), total: filtered.length };
     }
 }
@@ -340,7 +410,29 @@ export async function handleGetTryonHistory(data = {}) {
             return { success: false, error: `HTTP ${response.status}`, history: [] };
         }
 
-        const history = await response.json();
+        let history = await response.json();
+
+        // Filter out tombstoned items (defense-in-depth — sidebar also filters)
+        try {
+            const tombstoneStore = await chrome.storage.local.get([
+                LOCAL_DELETED_IDS_KEY,
+                LOCAL_DELETED_URLS_KEY
+            ]);
+            const deletedIds = new Set(tombstoneStore[LOCAL_DELETED_IDS_KEY] || []);
+            const deletedUrls = new Set(tombstoneStore[LOCAL_DELETED_URLS_KEY] || []);
+            if (deletedIds.size > 0 || deletedUrls.size > 0) {
+                const beforeLen = history.length;
+                history = history.filter(h => {
+                    if (deletedIds.has(String(h.id))) return false;
+                    if (h.result_image_url && deletedUrls.has(normalizeImageUrl(h.result_image_url))) return false;
+                    return true;
+                });
+                if (history.length !== beforeLen) {
+                    log('[Fitly] Filtered', beforeLen - history.length, 'tombstoned items from tryon history');
+                }
+            }
+        } catch (_) { /* tombstone check non-critical */ }
+
         log('[Fitly] Loaded', history.length, 'tryon history items from DB');
         return { success: true, history: history || [] };
     } catch (error) {
@@ -360,6 +452,11 @@ export async function handleDeleteOutfit(data) {
     const outfitId = data?.id;
     if (!outfitId) return { success: false, error: 'MISSING_OUTFIT_ID' };
 
+    // Accept imageUrl from caller (sidebar passes it for tryon_history items
+    // that don't exist in local cache or saved_outfits table)
+    const callerImageUrl = data?.imageUrl || null;
+    const tryonHistoryId = data?.tryonHistoryId || null;
+
     const demoMode = await isDemoMode();
 
     if (demoMode) {
@@ -373,49 +470,123 @@ export async function handleDeleteOutfit(data) {
     // IMPORTANT: Use Prefer: return=representation to verify rows were actually updated.
     // Without this, PostgREST returns 204 OK even if 0 rows matched — causing
     // the code to falsely report success while cloud data remains unchanged.
+    let resolvedDeletedOutfitId = String(outfitId);
     try {
         const token = await getAuthToken();
         if (!token) throw new Error('NOT_AUTHENTICATED');
 
-        const response = await fetch(
-            `${SUPABASE_AUTH_URL}/rest/v1/saved_outfits?id=eq.${outfitId}`,
-            {
-                method: 'PATCH',
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'apikey': SUPABASE_AUTH_KEY,
-                    'Content-Type': 'application/json',
-                    'Prefer': 'return=representation',
-                },
-                body: JSON.stringify({ deleted_at: new Date().toISOString() }),
+        const markDeleted = async (query) => {
+            const response = await fetch(
+                `${SUPABASE_AUTH_URL}/rest/v1/saved_outfits?${query}`,
+                {
+                    method: 'PATCH',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'apikey': SUPABASE_AUTH_KEY,
+                        'Content-Type': 'application/json',
+                        'Prefer': 'return=representation',
+                    },
+                    body: JSON.stringify({ deleted_at: new Date().toISOString() }),
+                }
+            );
+
+            if (!response.ok) {
+                const errText = await response.text();
+                console.error('[OutfitManager] Soft-delete failed:', response.status, errText);
+                return { matched: false, fatal: true, error: `Soft-delete failed: HTTP ${response.status}` };
             }
-        );
 
-        if (!response.ok) {
-            const errText = await response.text();
-            console.error('[OutfitManager] Soft-delete failed:', response.status, errText);
-            return { success: false, error: `Soft-delete failed: HTTP ${response.status}` };
+            const rows = await response.json();
+            if (Array.isArray(rows) && rows.length > 0) {
+                resolvedDeletedOutfitId = rows[0]?.id || resolvedDeletedOutfitId;
+                return { matched: true };
+            }
+
+            return { matched: false, fatal: false };
+        };
+
+        let deleteResult = await markDeleted(`id=eq.${encodeURIComponent(outfitId)}`);
+        if (deleteResult.fatal) {
+            return { success: false, error: deleteResult.error };
         }
 
-        // Verify at least 1 row was actually updated
-        const updatedRows = await response.json();
-        if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
+        if (!deleteResult.matched && tryonHistoryId) {
+            deleteResult = await markDeleted(`tryon_history_id=eq.${encodeURIComponent(tryonHistoryId)}`);
+            if (deleteResult.fatal) {
+                return { success: false, error: deleteResult.error };
+            }
+        }
+
+        if (!deleteResult.matched && callerImageUrl) {
+            deleteResult = await markDeleted(`result_image_url=eq.${encodeURIComponent(callerImageUrl)}`);
+            if (deleteResult.fatal) {
+                return { success: false, error: deleteResult.error };
+            }
+        }
+
+        if (!deleteResult.matched) {
             // ID không có trong saved_outfits (có thể từ tryon_history)
-            // → vẫn tiếp tục local-only delete để user không bị kẹt
-            log('[OutfitManager] No saved_outfit row for id:', outfitId, '— proceeding with local-only delete');
+            // → Thử DELETE thực sự từ tryon_history để ngăn resurrection
+            // (tombstones trong chrome.storage.local bị mất khi reinstall/clear data)
+            const historyDeleteId = tryonHistoryId || outfitId;
+            log('[OutfitManager] No saved_outfit row for id:', outfitId, '— trying tryon_history DELETE');
+            try {
+                const historyResponse = await fetch(
+                    `${SUPABASE_AUTH_URL}/rest/v1/tryon_history?id=eq.${encodeURIComponent(historyDeleteId)}`,
+                    {
+                        method: 'DELETE',
+                        headers: {
+                            'Authorization': `Bearer ${token}`,
+                            'apikey': SUPABASE_AUTH_KEY,
+                        },
+                    }
+                );
+                if (historyResponse.ok) {
+                    log('[OutfitManager] ✅ Deleted tryon_history record:', historyDeleteId);
+                } else {
+                    log('[OutfitManager] tryon_history DELETE responded:', historyResponse.status);
+                }
+            } catch (histErr) {
+                console.warn('[OutfitManager] tryon_history DELETE failed (non-critical):', histErr.message);
+            }
         }
 
-        log('[OutfitManager] Soft-deleted outfit:', outfitId);
+        log('[OutfitManager] Soft-deleted outfit:', resolvedDeletedOutfitId);
     } catch (error) {
         console.error('[OutfitManager] Cloud soft-delete failed:', error.message);
-        return { success: false, error: error.message };
+        // For tryon_history items, cloud PATCH fails because they don't exist in saved_outfits.
+        // Fall through to persist tombstones so they don't resurrect.
     }
 
-    // STEP 2: Remove from local cache + persist deleted ID tombstone
+    // STEP 2: Remove from local cache + persist tombstones (ID + image URL)
     try {
         const localOutfits = await loadLocalOutfits();
-        await saveLocalOutfits(localOutfits.filter(o => String(o.id) !== String(outfitId)));
+        const normalizedCallerImageUrl = callerImageUrl ? normalizeImageUrl(callerImageUrl) : null;
+        // Find the outfit's image URL BEFORE removing (needed for URL tombstone)
+        const outfitToDelete = localOutfits.find(o =>
+            String(o.id) === String(outfitId)
+            || String(o.id) === String(resolvedDeletedOutfitId)
+            || (tryonHistoryId && String(o.tryon_history_id) === String(tryonHistoryId))
+            || (normalizedCallerImageUrl && normalizeImageUrl(o.result_image_url) === normalizedCallerImageUrl)
+        );
+        await saveLocalOutfits(localOutfits.filter(o => {
+            if (String(o.id) === String(outfitId)) return false;
+            if (String(o.id) === String(resolvedDeletedOutfitId)) return false;
+            if (tryonHistoryId && String(o.tryon_history_id) === String(tryonHistoryId)) return false;
+            if (normalizedCallerImageUrl && normalizeImageUrl(o.result_image_url) === normalizedCallerImageUrl) return false;
+            return true;
+        }));
         await addDeletedId(outfitId);
+        if (tryonHistoryId) await addDeletedId(tryonHistoryId);
+        if (resolvedDeletedOutfitId && String(resolvedDeletedOutfitId) !== String(outfitId)) {
+            await addDeletedId(resolvedDeletedOutfitId);
+        }
+        // Persist image URL tombstone — prevents resurrection from tryon_history
+        // Use local cache URL if available, otherwise fall back to caller-provided URL
+        const imageUrlForTombstone = outfitToDelete?.result_image_url || callerImageUrl;
+        if (imageUrlForTombstone) {
+            await addDeletedUrl(imageUrlForTombstone);
+        }
     } catch (e) {
         console.warn('[OutfitManager] Local cleanup failed:', e.message);
     }
@@ -564,6 +735,71 @@ export async function handlePermanentDeleteOutfit(data) {
         }
 
         log('[OutfitManager] Permanently deleted outfit:', outfitId);
+        return { success: true };
+    } catch (error) {
+        return { success: false, error: error.message };
+    }
+}
+
+// ============================================================================
+// RENAME OUTFIT
+// ============================================================================
+
+/**
+ * Đổi tên outfit — PATCH name field trên Supabase.
+ */
+export async function handleRenameOutfit(data) {
+    const outfitId = data?.id;
+    const newName = data?.name;
+    if (!outfitId || !newName) return { success: false, error: 'MISSING_PARAMS' };
+
+    const demoMode = await isDemoMode();
+
+    if (demoMode) {
+        const outfit = (demoState.outfits || []).find(o => String(o.id) === String(outfitId));
+        if (outfit) outfit.name = newName;
+        const localOutfits = await loadLocalOutfits();
+        const local = localOutfits.find(o => String(o.id) === String(outfitId));
+        if (local) {
+            local.name = newName;
+            await saveLocalOutfits(localOutfits);
+        }
+        return { success: true };
+    }
+
+    try {
+        const token = await getAuthToken();
+        if (!token) throw new Error('NOT_AUTHENTICATED');
+
+        const response = await fetch(
+            `${SUPABASE_AUTH_URL}/rest/v1/saved_outfits?id=eq.${outfitId}`,
+            {
+                method: 'PATCH',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'apikey': SUPABASE_AUTH_KEY,
+                    'Content-Type': 'application/json',
+                    'Prefer': 'return=representation',
+                },
+                body: JSON.stringify({ name: newName }),
+            }
+        );
+
+        if (!response.ok) {
+            const errText = await response.text();
+            return { success: false, error: errText };
+        }
+
+        log('[OutfitManager] Renamed outfit:', outfitId, '→', newName);
+
+        // Update local cache too
+        const localOutfits = await loadLocalOutfits();
+        const local = localOutfits.find(o => String(o.id) === String(outfitId));
+        if (local) {
+            local.name = newName;
+            await saveLocalOutfits(localOutfits);
+        }
+
         return { success: true };
     } catch (error) {
         return { success: false, error: error.message };

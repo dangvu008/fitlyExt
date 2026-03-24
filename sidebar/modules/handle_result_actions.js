@@ -13,6 +13,101 @@
  * 4. deleteResult / clearAllResults → xóa kết quả
  */
 
+// ============================================================================
+// REFUND TRACKING — Prevent duplicate refunds (security fix)
+// ============================================================================
+const _refundedResultIds = new Set();
+
+/** Load refunded IDs from persistent storage (survives sidebar reload) */
+async function _loadRefundedIds() {
+    try {
+        const store = await chrome.storage.local.get('fitly_refunded_result_ids');
+        const ids = store.fitly_refunded_result_ids || [];
+        ids.forEach(id => _refundedResultIds.add(String(id)));
+    } catch (_) { /* non-critical */ }
+}
+_loadRefundedIds();
+
+/** Persist a newly refunded result ID */
+async function _markResultRefunded(resultId) {
+    if (resultId == null) return;
+    const key = String(resultId);
+    _refundedResultIds.add(key);
+    try {
+        const store = await chrome.storage.local.get('fitly_refunded_result_ids');
+        const ids = new Set(store.fitly_refunded_result_ids || []);
+        ids.add(key);
+        // Keep only last 500 to prevent unbounded growth
+        const arr = [...ids].slice(-500);
+        await chrome.storage.local.set({ fitly_refunded_result_ids: arr });
+    } catch (_) { /* non-critical */ }
+}
+
+// ============================================================================
+// OUTFIT NAMING — Generate descriptive names from item info
+// ============================================================================
+
+/**
+ * Generate a human-friendly outfit name from clothing URL / source URL.
+ * Falls back to 'Outfit #N' sequentially.
+ */
+let _outfitCounter = 0;
+function generateOutfitName(clothingUrl, sourceUrl) {
+    try {
+        // Try to extract product name from sourceUrl (e-commerce page URL)
+        const url = sourceUrl || clothingUrl;
+        if (url && url.startsWith('http')) {
+            const parsed = new URL(url);
+            // Extract last meaningful path segment
+            const segments = parsed.pathname.split('/').filter(Boolean);
+            if (segments.length > 0) {
+                let last = segments[segments.length - 1];
+                // Remove file extension
+                last = last.replace(/\.[^.]+$/, '');
+                // Convert slug to readable name: "ao-thun-nam-cotton" → "Ao thun nam cotton"
+                let readable = last
+                    .replace(/[-_]+/g, ' ')
+                    .replace(/\b\w/g, l => l.toUpperCase())
+                    .trim();
+                if (readable.length > 3 && readable.length < 60) {
+                    return readable;
+                }
+            }
+            // Fallback: use hostname
+            const host = parsed.hostname.replace(/^www\./, '');
+            return `Outfit từ ${host}`;
+        }
+    } catch (_) { /* ignore parse errors */ }
+
+    // Final fallback: sequential counter
+    _outfitCounter++;
+    return `Outfit #${_outfitCounter}`;
+}
+
+/**
+ * Rename an outfit (persist to cloud + local cache).
+ */
+async function renameOutfit(outfitId, newName) {
+    if (!outfitId || !newName) return;
+    try {
+        const response = await chrome.runtime.sendMessage({
+            type: 'RENAME_OUTFIT',
+            data: { id: outfitId, name: newName }
+        });
+        if (response?.success) {
+            if (typeof window.patchAllOutfitRecord === 'function') {
+                window.patchAllOutfitRecord(outfitId, { name: newName });
+            }
+            showToast('Đã đổi tên thành công', 'success');
+            return true;
+        }
+    } catch (err) {
+        console.warn('[Fitly] Rename outfit failed:', err.message);
+    }
+    return false;
+}
+window.renameOutfit = renameOutfit;
+
 function addResult(imageUrl, clothingUrl, modelUrl, sourceUrl = null, tryonHistoryId = null) {
     // Không lưu base64 data URL cho clothing/model để tránh vượt quota storage
     // Chỉ giữ remote URL (http/https) cho việc hiển thị before/after
@@ -26,7 +121,12 @@ function addResult(imageUrl, clothingUrl, modelUrl, sourceUrl = null, tryonHisto
         clothingUrl: safeClothingUrl,
         modelUrl: safeModelUrl,
         sourceUrl: sourceUrl || state.clothingSourceUrl,
-        timestamp: Date.now()
+        timestamp: Date.now(),
+        tryonHistoryId: tryonHistoryId || null,
+        outfitId: null,
+        // SECURITY: Record balance BEFORE this try-on's gem deduction
+        // Used to cap refund — prevents refund from pushing balance above pre-tryon level
+        gemsBeforeTryon: (state.gemsBalance || 0) + (window.GEM_COST_STANDARD || 5)
     };
 
     state.results.unshift(result);
@@ -44,13 +144,23 @@ function addResult(imageUrl, clothingUrl, modelUrl, sourceUrl = null, tryonHisto
     chrome.runtime.sendMessage({
         type: 'SAVE_OUTFIT',
         data: {
-            name: t('outfit_date_name', { date: new Date().toLocaleDateString() }) || `Outfit ${new Date().toLocaleDateString()}`,
+            name: generateOutfitName(safeClothingUrl, sourceUrl),
             result_image_url: imageUrl,
             clothing_image_url: safeClothingUrl,
             model_image_url: safeModelUrl,
             tryon_history_id: tryonHistoryId || null,
         }
-    }).then(() => {
+    }).then((response) => {
+        if (response?.success && response.outfit?.id) {
+            const savedResult = state.results.find(r => r.id === result.id);
+            if (savedResult) {
+                savedResult.outfitId = response.outfit.id;
+                if (!savedResult.tryonHistoryId && response.outfit.tryon_history_id) {
+                    savedResult.tryonHistoryId = response.outfit.tryon_history_id;
+                }
+                saveResults();
+            }
+        }
         renderCreatedOutfitsList();
     }).catch(err => {
         console.warn('[Fitly] Auto-save outfit failed:', err.message);
@@ -105,12 +215,15 @@ function showResultInline(result) {
     }
 
     // Show satisfaction bar for new results (not when clicking old outfit cards)
+    // SECURITY: Never show for already-refunded results
     const satisfactionBar = $('satisfaction-bar');
     if (satisfactionBar) {
-        // Only show for fresh try-on results (result has a recent timestamp)
         const isFresh = result.timestamp && (Date.now() - result.timestamp < 60000);
-        if (isFresh) {
+        const alreadyRefunded = _refundedResultIds.has(String(result.id));
+        if (isFresh && !alreadyRefunded) {
             satisfactionBar.classList.remove('hidden');
+            // Bind exact result ID → satisfaction bar uses THIS id for refund + delete
+            satisfactionBar.dataset.resultId = result.id;
             // Reset button states
             const satisfiedBtn = $('result-satisfied-btn');
             const unsatisfiedBtn = $('result-unsatisfied-btn');
@@ -124,30 +237,36 @@ function showResultInline(result) {
     section.classList.remove('hidden');
     section.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-    // Recalculate before-image width after section becomes visible
-    requestAnimationFrame(() => {
-        const sliderContainer = document.querySelector('.image-comparison-slider');
-        const beforeImg = document.querySelector('.slider-image-before');
-        if (sliderContainer && beforeImg) {
-            beforeImg.style.width = `${sliderContainer.offsetWidth}px`;
-        }
-    });
 }
 
 function hideResultInline() {
     $('inline-result-section')?.classList.add('hidden');
 }
 
-async function handleResultDownload() {
-    const resultImage = $('inline-result-image');
-    if (!resultImage?.src) { showToast(t('no_image_to_download'), 'error'); return; }
+function _resolveResultImageUrl(explicitImageUrl = null) {
+    if (explicitImageUrl) return explicitImageUrl;
+    return $('inline-result-image')?.src || null;
+}
+
+function _buildResultDownloadName(suggestedName = null) {
+    const normalized = String(suggestedName || 'fitly-tryon')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+    return `${normalized || 'fitly-tryon'}-${Date.now()}.png`;
+}
+
+async function handleResultDownload(explicitImageUrl = null, suggestedName = null) {
+    const imageUrl = _resolveResultImageUrl(explicitImageUrl);
+    if (!imageUrl) { showToast(t('no_image_to_download'), 'error'); return; }
     try {
-        const response = await fetch(resultImage.src);
+        const response = await fetch(imageUrl);
         const blob = await response.blob();
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `fitly-tryon-${Date.now()}.png`;
+        link.download = _buildResultDownloadName(suggestedName);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -155,8 +274,8 @@ async function handleResultDownload() {
         showToast(t('image_downloaded'), 'success');
     } catch (error) {
         const link = document.createElement('a');
-        link.href = resultImage.src;
-        link.download = `fitly-tryon-${Date.now()}.png`;
+        link.href = imageUrl;
+        link.download = _buildResultDownloadName(suggestedName);
         link.click();
     }
 }
@@ -193,21 +312,10 @@ async function handleResultSave() {
     }
 }
 
-async function handleResultShare() {
-    const resultImage = $('inline-result-image');
-    const currentResult = state.results.find(r => r.id === state.currentResultId);
-    const sourceUrl = currentResult?.sourceUrl || state.clothingSourceUrl;
-    try {
-        if (navigator.share) {
-            await navigator.share({ title: t('share_title'), text: t('share_text'), url: sourceUrl || window.location.href });
-            showToast(t('shared_success'), 'success');
-        } else {
-            await navigator.clipboard.writeText(sourceUrl || window.location.href);
-            showToast(t('product_link_copied'), 'success');
-        }
-    } catch (error) {
-        if (error.name !== 'AbortError') showToast(t('cannot_share'), 'error');
-    }
+async function handleResultShare(explicitImageUrl = null) {
+    const imageUrl = _resolveResultImageUrl(explicitImageUrl);
+    if (!imageUrl) { showToast(t('no_image_to_share') || 'Không có ảnh chia sẻ', 'error'); return; }
+    await shareResultImage(imageUrl);
 }
 
 async function handleUseResultAsModel() {
@@ -228,15 +336,38 @@ async function handleUseResultAsModel() {
 
 async function handleResultRegenerate() {
     const editBtn = $('result-regenerate-btn');
+    const originalHtml = editBtn?.innerHTML;
     if (editBtn) {
-        const originalHtml = editBtn.innerHTML;
         editBtn.innerHTML = '<span class="material-symbols-outlined spin">refresh</span> Đang xử lý...';
         editBtn.disabled = true;
     }
 
-    // We already have state.modelImage and state.clothingImage populated for the current session
-    // So we just need to trigger try-on again
-    if (state.modelImage && state.clothingImage) {
+    // STEP 1: Restore state từ current result/outfit nếu chưa có
+    // Khi user click outfit card → showResultInline() chỉ hiển thị ảnh mà KHÔNG set state
+    const currentResult = state.results.find(r => r.id === state.currentResultId);
+
+    if (!state.modelImage && currentResult?.modelUrl) {
+        state.modelImage = currentResult.modelUrl;
+    }
+
+    if (!state.clothingImage && currentResult?.clothingUrl) {
+        state.clothingImage = currentResult.clothingUrl;
+    }
+
+    // STEP 2: Đảm bảo selectedItems có data — processTryOn yêu cầu selectedItems.length > 0
+    if (state.selectedItems.length === 0 && (state.clothingImage || currentResult?.clothingUrl)) {
+        const clothingUrl = state.clothingImage || currentResult.clothingUrl;
+        state.selectedItems = [{
+            id: `regenerate_${Date.now()}`,
+            imageUrl: clothingUrl,
+            category: 'top',
+            name: 'Regenerated'
+        }];
+        state.clothingImage = clothingUrl;
+    }
+
+    // STEP 3: Kiểm tra + gọi processTryOn
+    if (state.modelImage && (state.selectedItems.length > 0 || state.clothingImage)) {
         hideResultInline();
         try {
             await processTryOn();
@@ -255,24 +386,25 @@ async function handleResultRegenerate() {
     }
 }
 
-async function handleResultEdit() {
-    const editInput = $('inline-edit-input');
-    const editBtn = $('inline-edit-btn');
-    const undoBtn = $('inline-edit-undo-btn');
+/**
+ * handlePresetEdit — Gửi preset edit request trực tiếp (không cần text input)
+ * Preset text đã hardcode an toàn trong HTML data-suggestion, không cần sanitize.
+ *
+ * @param {string} presetText - Nội dung chỉnh sửa từ preset button (đã hardcode)
+ */
+async function handlePresetEdit(presetText) {
     const progressNote = $('edit-progress-note');
     const resultImage = $('inline-result-image');
-    const editRequest = editInput?.value?.trim();
 
-    if (!editRequest) { showToast(t('enter_edit_prompt'), 'error'); editInput?.focus(); return; }
-    if (!resultImage?.src) { showToast(t('no_image_to_edit'), 'error'); return; }
+    if (!presetText || !presetText.trim()) return;
+    if (!resultImage?.src) { showToast(t('no_image_to_edit') || 'Không có ảnh để chỉnh sửa', 'error'); return; }
 
-    // Kiểm tra gems trước khi gửi request
-    if (state.gemsBalance < GEM_COST_STANDARD) {
+    // Kiểm tra gems
+    if (state.gemsBalance < (window.GEM_COST_EDIT || 8)) {
         showToast(t('not_enough_gems') || 'Không đủ gems để chỉnh sửa', 'error');
         return;
     }
 
-    const originalBtnContent = editBtn?.innerHTML;
     const originalImageSrc = resultImage.src;
 
     // STEP 1: Progress timer
@@ -290,48 +422,42 @@ async function handleResultEdit() {
         if (progressNote) progressNote.textContent = '';
     };
 
-    // Update undo button visibility helper
-    const refreshUndoBtn = () => {
-        const result = state.results.find(r => r.id === state.currentResultId);
-        const hasHistory = (result?.editHistory?.length || 0) > 0;
-        if (undoBtn) undoBtn.classList.toggle('visible', hasHistory);
-    };
+    // Disable all preset buttons during processing
+    const allPresetBtns = document.querySelectorAll('.edit-suggestion-btn');
+    allPresetBtns.forEach(b => b.disabled = true);
 
     try {
-        if (editBtn) { editBtn.disabled = true; editBtn.innerHTML = '<span class="edit-spinner"></span>'; }
         startTimer();
         showToast(t('editing_image') || 'Đang chỉnh sửa ảnh...', 'info');
 
+        const currentResult = state.results.find(r => r.id === state.currentResultId);
+        const modelUrl = currentResult?.modelUrl || state.modelImage || null;
+
         const response = await chrome.runtime.sendMessage({
             type: 'EDIT_IMAGE',
-            data: { imageUrl: resultImage.src, editRequest }
+            data: { imageUrl: resultImage.src, editRequest: presetText, modelUrl }
         });
 
         if (response?.success && response?.resultImage) {
-            // STEP 2: Push ảnh cũ vào editHistory TRƯỚC khi cập nhật
+            // Push ảnh cũ vào editHistory
             if (state.currentResultId) {
                 const result = state.results.find(r => r.id === state.currentResultId);
                 if (result) {
                     if (!result.editHistory) result.editHistory = [];
                     result.editHistory.push(originalImageSrc);
-
-                    // STEP 3: Cập nhật imageUrl và lưu vào storage
                     result.imageUrl = response.resultImage;
-                    saveResults(); // fix: persist sau mỗi edit
+                    saveResults();
                     renderResultThumbnails();
                 }
             }
 
             resultImage.src = response.resultImage;
-            editInput.value = '';
 
-            // Cập nhật gems balance
             if (response.gemsRemaining !== undefined) {
                 state.gemsBalance = response.gemsRemaining;
                 updateUI();
             }
 
-            refreshUndoBtn();
             showToast(t('edit_success') || '✅ Đã chỉnh sửa thành công', 'success');
         } else {
             showToast('❌ ' + (response?.error || t('edit_error')), 'error');
@@ -340,39 +466,8 @@ async function handleResultEdit() {
         showToast(t('edit_error') || 'Lỗi khi chỉnh sửa ảnh', 'error');
     } finally {
         stopTimer();
-        if (editBtn) { editBtn.disabled = false; editBtn.innerHTML = originalBtnContent; }
+        allPresetBtns.forEach(b => b.disabled = false);
     }
-}
-
-/**
- * handleUndoEdit — Hoàn tác bước edit cuối cùng
- * Lấy ảnh trước đó từ result.editHistory và restore lại
- */
-async function handleUndoEdit() {
-    const undoBtn = $('inline-edit-undo-btn');
-    const resultImage = $('inline-result-image');
-    if (!resultImage) return;
-
-    const result = state.results.find(r => r.id === state.currentResultId);
-    if (!result?.editHistory?.length) {
-        showToast('Không có gì để hoàn tác', 'info');
-        return;
-    }
-
-    // STEP 1: Pop ảnh trước từ history
-    const previousImageUrl = result.editHistory.pop();
-    result.imageUrl = previousImageUrl;
-    resultImage.src = previousImageUrl;
-
-    // STEP 2: Lưu lại và refresh thumbnails
-    saveResults();
-    renderResultThumbnails();
-
-    // STEP 3: Ẩn nút undo nếu hết history
-    const hasHistory = result.editHistory.length > 0;
-    if (undoBtn) undoBtn.classList.toggle('visible', hasHistory);
-
-    showToast('↩️ Đã hoàn tác chỉnh sửa', 'success');
 }
 
 
@@ -393,7 +488,44 @@ function handleSatisfied() {
 async function handleUnsatisfied() {
     const unsatisfiedBtn = $('result-unsatisfied-btn');
     const satisfiedBtn = $('result-satisfied-btn');
+    const satisfactionBar = $('satisfaction-bar');
     if (unsatisfiedBtn?.disabled) return;
+
+    // Capture the EXACT result ID that this satisfaction bar was bound to
+    const refundResultId = satisfactionBar?.dataset.resultId;
+
+    // SECURITY: Block duplicate refund for same result
+    if (refundResultId != null && _refundedResultIds.has(String(refundResultId))) {
+        showToast(t('already_refunded') || 'Kết quả này đã được hoàn gem', 'info');
+        if (satisfactionBar) satisfactionBar.classList.add('hidden');
+        return;
+    }
+
+    // SECURITY: Cap refund — balance after refund must NOT exceed gemsBeforeTryon
+    const targetResult = refundResultId != null
+        ? state.results.find(r => String(r.id) === String(refundResultId))
+        : null;
+    const gemsBeforeTryon = targetResult?.gemsBeforeTryon;
+    let effectiveRefundAmount = GEM_COST_STANDARD;
+
+    if (gemsBeforeTryon != null) {
+        // Cap: refund only up to the pre-tryon balance
+        const maxRefund = Math.max(0, gemsBeforeTryon - state.gemsBalance);
+        effectiveRefundAmount = Math.min(GEM_COST_STANDARD, maxRefund);
+        if (effectiveRefundAmount <= 0) {
+            // User already has MORE gems than before the try-on — no refund needed
+            showToast(t('refund_not_needed') || 'Số gem hiện tại đã ≥ trước khi thử', 'info');
+            if (satisfactionBar) satisfactionBar.classList.add('hidden');
+            // Still mark as refunded to prevent future attempts
+            if (refundResultId != null) await _markResultRefunded(refundResultId);
+            // Still delete the result
+            if (refundResultId != null) {
+                const targetId = isNaN(Number(refundResultId)) ? refundResultId : Number(refundResultId);
+                deleteResult(targetId);
+            }
+            return;
+        }
+    }
 
     try {
         if (unsatisfiedBtn) unsatisfiedBtn.disabled = true;
@@ -401,13 +533,29 @@ async function handleUnsatisfied() {
 
         const response = await chrome.runtime.sendMessage({
             type: 'REFUND_GEMS',
-            data: { reason: 'User reported wrong identity in try-on result', amount: GEM_COST_STANDARD }
+            data: {
+                reason: 'User reported wrong identity in try-on result',
+                amount: effectiveRefundAmount,
+                resultId: refundResultId || null,
+                maxBalance: gemsBeforeTryon || null  // Backend double-checks cap
+            }
         });
 
         if (response?.success) {
-            state.gemsBalance = response.newBalance !== undefined ? response.newBalance : state.gemsBalance + GEM_COST_STANDARD;
+            // SECURITY: Mark as refunded BEFORE updating balance
+            if (refundResultId != null) {
+                await _markResultRefunded(refundResultId);
+            }
+
+            state.gemsBalance = response.newBalance ?? response.gems_remaining ?? (state.gemsBalance + GEM_COST_STANDARD);
             updateUI();
             showToast(t('refund_success') || '💎 Đã hoàn gem thành công', 'success');
+
+            // Delete ONLY the exact result that user clicked refund on
+            if (refundResultId != null) {
+                const targetId = isNaN(Number(refundResultId)) ? refundResultId : Number(refundResultId);
+                deleteResult(targetId);
+            }
         } else {
             showToast(response?.error || t('error_occurred'), 'error');
         }
@@ -419,11 +567,63 @@ async function handleUnsatisfied() {
     }
 }
 
-function deleteResult(id) {
+async function deleteResult(id) {
+    // Find result BEFORE removing — need imageUrl for tombstone
+    const result = state.results.find(r => r.id === id);
+    const imageUrl = result?.imageUrl;
+    const tryonHistoryId = result?.tryonHistoryId || null;
+    const outfitId = result?.outfitId || null;
+    const normalizeUrl = (url) => {
+        if (!url) return '';
+        try { const p = new URL(url); return p.origin + p.pathname; }
+        catch { return url; }
+    };
+    const normalizedUrl = imageUrl ? normalizeUrl(imageUrl) : null;
+
     closeResultPopup(id);
+
+    // Hide inline result if currently showing this result
+    if (state.currentResultId === id) {
+        hideResultInline();
+        state.currentResultId = null;
+        state.resultImage = null;
+    }
+
+    // Remove from local state
     state.results = state.results.filter(r => r.id !== id);
     saveResults();
+
+    // Persist tombstones (ID + URL) — prevent resurrection from tryon_history
+    try {
+        const store = await chrome.storage.local.get([
+            'fitly_deleted_outfit_ids',
+            'fitly_deleted_outfit_urls'
+        ]);
+        const ids = new Set(store.fitly_deleted_outfit_ids || []);
+        ids.add(String(id));
+        if (tryonHistoryId) ids.add(String(tryonHistoryId));
+        if (outfitId) ids.add(String(outfitId));
+        const urls = new Set(store.fitly_deleted_outfit_urls || []);
+        if (normalizedUrl) urls.add(normalizedUrl);
+        await chrome.storage.local.set({
+            fitly_deleted_outfit_ids: [...ids].slice(-200),
+            fitly_deleted_outfit_urls: [...urls].slice(-200)
+        });
+    } catch (_) { /* non-critical */ }
+
+
+    // Fire-and-forget: soft-delete on server (if it exists there)
+    chrome.runtime.sendMessage({
+        type: 'DELETE_OUTFIT',
+        data: {
+            id: String(outfitId || tryonHistoryId || id),
+            imageUrl,
+            tryonHistoryId
+        }
+    }).catch(() => { });
+
     updateGalleryUI();
+    if (window.renderCreatedOutfitsList) renderCreatedOutfitsList();
     showToast(t('result_deleted'), 'success');
 }
 
@@ -565,21 +765,16 @@ async function downloadResultImage(imageUrl) {
 }
 
 async function shareResultImage(imageUrl) {
-    if (navigator.share) {
-        try {
-            const response = await fetch(imageUrl);
-            const blob = await response.blob();
-            const file = new File([blob], 'fitly-tryon.png', { type: 'image/png' });
-            await navigator.share({ title: 'Fitly Virtual Try-On', text: t('share_text'), files: [file] });
-        } catch (error) {
-            if (error.name !== 'AbortError') {
-                await navigator.clipboard.writeText(imageUrl);
-                showToast(t('link_copied'), 'success');
-            }
-        }
+    if (window.openShareModal) {
+        openShareModal(imageUrl, 'Outfit Transfer Result');
     } else {
-        await navigator.clipboard.writeText(imageUrl);
-        showToast(t('link_copied'), 'success');
+        // Fallback: copy link if modal module not loaded
+        try {
+            await navigator.clipboard.writeText(imageUrl);
+            showToast(t('link_copied'), 'success');
+        } catch {
+            showToast(t('cannot_copy') || 'Không thể sao chép', 'error');
+        }
     }
 }
 
@@ -625,202 +820,6 @@ async function renameResult(id) {
     }
 }
 
-// ============================================================================
-// OUTFIT HISTORY PERSISTENCE
-// ============================================================================
-
-function saveHiddenOutfitIds() {
-    try {
-        localStorage.setItem('fitly_hidden_outfit_ids', JSON.stringify(state.hiddenOutfitIds || []));
-    } catch (e) { /* storage full — silently ignore */ }
-}
-
-function loadHiddenOutfitIds() {
-    try {
-        const raw = localStorage.getItem('fitly_hidden_outfit_ids');
-        state.hiddenOutfitIds = raw ? JSON.parse(raw) : [];
-    } catch (e) {
-        state.hiddenOutfitIds = [];
-    }
-}
-
-// ============================================================================
-// OUTFIT HISTORY ACTIONS
-// ============================================================================
-
-/**
- * Move outfit to trash (soft-delete via API).
- * @param {string} id - Outfit ID
- */
-async function hideOutfit(id) {
-    try {
-        const response = await chrome.runtime.sendMessage({
-            type: 'DELETE_OUTFIT',
-            data: { id }
-        });
-
-        if (response?.success) {
-            renderCreatedOutfitsList();
-            showToast(t('all_outfits.moved_to_trash') || 'Đã chuyển vào thùng rác', 'success');
-        } else {
-            throw new Error(response?.error || 'Unknown error');
-        }
-    } catch (err) {
-        console.error('[Fitly] hideOutfit failed:', err);
-        showToast(t('all_outfits.delete_error') || 'Không thể ẩn outfit', 'error');
-    }
-}
-
-/**
- * Remix an outfit — load clothing image back into try-on state.
- * @param {{ id: string, result_image_url: string, clothing_image_url: string, name: string }} outfit
- */
-function remixOutfit(outfit) {
-    const clothingUrl = outfit.clothing_image_url;
-    if (!clothingUrl) {
-        showToast(t('remix_no_clothing') || 'Không tìm thấy ảnh quần áo của outfit này', 'warning');
-        return;
-    }
-
-    // STEP 1: Set clothing image in state
-    state.clothingImage = clothingUrl;
-    state.clothingSourceUrl = null;
-
-    // STEP 2: Reset selected items and add this as the first item
-    state.selectedItems = [{
-        id: `remix_${outfit.id}`,
-        imageUrl: clothingUrl,
-        category: 'top',
-        name: outfit.name || 'Remixed'
-    }];
-
-    // STEP 3: Update UI - clothing image display
-    const clothingImg = document.getElementById('clothing-image');
-    const clothingPlaceholder = document.getElementById('clothing-placeholder');
-    if (clothingImg) {
-        clothingImg.src = clothingUrl;
-        clothingImg.classList.remove('hidden');
-    }
-    if (clothingPlaceholder) clothingPlaceholder.classList.add('hidden');
-
-    // STEP 4: Update selected bubbles & try-on button
-    if (window.renderSelectedBubbles) renderSelectedBubbles();
-    if (window.updateTryOnButton) updateTryOnButton();
-
-    // STEP 5: Scroll into mix-match section smoothly
-    const mixSection = document.querySelector('.mix-match-wrapper');
-    if (mixSection) mixSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-    showToast(t('outfit_remixed') || `Đã tải lại outfit "${outfit.name || 'Outfit'}" để phối lại`, 'success');
-}
-
-/**
- * Toggle showing hidden outfits in the list.
- */
-function toggleShowHiddenOutfits() {
-    state.showHiddenOutfits = !state.showHiddenOutfits;
-    renderCreatedOutfitsList();
-}
-
-// ============================================================================
-// RENDER
-// ============================================================================
-
-async function renderCreatedOutfitsList() {
-    const listContainer = document.getElementById('created-outfits-list');
-    const section = document.getElementById('created-outfits-list-section');
-    if (!listContainer || !section) return;
-
-    try {
-        const response = await chrome.runtime.sendMessage({ type: 'GET_OUTFITS', data: { limit: 20 } });
-
-        if (response?.success && response.outfits?.length > 0) {
-            const visibleOutfits = response.outfits;
-
-            section.classList.remove('hidden');
-            listContainer.innerHTML = '';
-
-            visibleOutfits.forEach(outfit => {
-
-                const card = document.createElement('div');
-                card.className = 'horizontal-outfit-card';
-                card.dataset.id = outfit.id;
-
-                // Image
-                const img = document.createElement('img');
-                img.src = outfit.result_image_url;
-                img.alt = outfit.name || 'Outfit';
-                img.loading = 'lazy';
-                img.onerror = function () {
-                    if (window.fixBrokenImage) fixBrokenImage(this);
-                };
-
-                // Name
-                const nameEl = document.createElement('div');
-                nameEl.className = 'outfit-card-name';
-                nameEl.textContent = outfit.name || 'Outfit';
-
-                // Timestamp
-                const timeEl = document.createElement('div');
-                timeEl.className = 'outfit-card-time';
-                const ts = outfit.created_at ? new Date(outfit.created_at) : null;
-                timeEl.textContent = ts ? getTimeAgo(ts.getTime()) : '';
-
-                // Action overlay (hide + remix buttons)
-                const actionsEl = document.createElement('div');
-                actionsEl.className = 'outfit-card-actions';
-
-                // Source badge (AI vs Web)
-                const badgeEl = document.createElement('div');
-                const isExternal = outfit.source_type === 'external';
-                badgeEl.className = `outfit-source-badge ${isExternal ? 'outfit-source-badge--web' : 'outfit-source-badge--ai'}`;
-                badgeEl.textContent = isExternal ? 'Web' : 'AI';
-
-                // Remix button
-                const remixBtn = document.createElement('button');
-                remixBtn.className = 'outfit-remix-btn';
-                remixBtn.title = t('remix_outfit') || 'Phối lại';
-                remixBtn.innerHTML = '<span class="material-symbols-outlined">shuffle</span>';
-                remixBtn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    remixOutfit(outfit);
-                });
-
-                // Trash button (soft-delete)
-                const hideBtn = document.createElement('button');
-                hideBtn.className = 'outfit-hide-btn';
-                hideBtn.title = t('move_to_trash') || 'Cho vào thùng rác';
-                hideBtn.innerHTML = '<span class="material-symbols-outlined">delete</span>';
-                hideBtn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    card.classList.add('outfit-hiding');
-                    setTimeout(() => hideOutfit(String(outfit.id)), 300);
-                });
-
-                actionsEl.appendChild(remixBtn);
-                actionsEl.appendChild(hideBtn);
-
-                // Click card to view inline
-                card.addEventListener('click', () => {
-                    showResultInline({ imageUrl: outfit.result_image_url, id: outfit.id, name: outfit.name });
-                });
-
-                card.appendChild(img);
-                card.appendChild(badgeEl);
-                card.appendChild(actionsEl);
-                card.appendChild(nameEl);
-                card.appendChild(timeEl);
-                listContainer.appendChild(card);
-            });
-
-        } else {
-            section.classList.add('hidden');
-        }
-    } catch (error) {
-        console.error('[renderCreatedOutfitsList] Error:', error);
-    }
-}
-
 // Expose ra window
 window.addResult = addResult;
 window.showResultInline = showResultInline;
@@ -830,7 +829,7 @@ window.handleResultCopy = handleResultCopy;
 window.handleResultSave = handleResultSave;
 window.handleResultShare = handleResultShare;
 window.handleUseResultAsModel = handleUseResultAsModel;
-window.handleResultEdit = handleResultEdit;
+window.handlePresetEdit = handlePresetEdit;
 window.handleSatisfied = handleSatisfied;
 window.handleUnsatisfied = handleUnsatisfied;
 window.deleteResult = deleteResult;
@@ -844,12 +843,7 @@ window.downloadResultImage = downloadResultImage;
 window.shareResultImage = shareResultImage;
 window.saveResultOutfit = saveResultOutfit;
 window.renameResult = renameResult;
-window.renderCreatedOutfitsList = renderCreatedOutfitsList;
-window.hideOutfit = hideOutfit;
-window.remixOutfit = remixOutfit;
-window.toggleShowHiddenOutfits = toggleShowHiddenOutfits;
-window.loadHiddenOutfitIds = loadHiddenOutfitIds;
-window.handleUndoEdit = handleUndoEdit;
+
 window.handleResultRegenerate = handleResultRegenerate;
 
 // ============================================================================
@@ -858,7 +852,8 @@ window.handleResultRegenerate = handleResultRegenerate;
 
 /**
  * initializeInlineSlider — Bind input event cho #slider-range
- * Cập nhật .slider-image-before-wrapper width + .slider-handle left khi user kéo
+ * Layout: side-by-side split → beforeWrapper width% + afterWrapper flex:1
+ * Khi kéo: beforeWrapper width thay đổi, afterWrapper tự co giãn
  */
 function initializeInlineSlider() {
     const slider = document.getElementById('slider-range');
@@ -872,38 +867,17 @@ function initializeInlineSlider() {
         if (handle) handle.style.left = `${value}%`;
     };
 
-    // STEP 1: Set CSS variable for container width so before image aligns with after image
-    const updateContainerWidth = () => {
-        const containerWidth = sliderContainer.offsetWidth;
-        const beforeImg = document.querySelector('.slider-image-before');
-        if (beforeImg) {
-            beforeImg.style.width = `${containerWidth}px`;
-        }
-    };
-
-    // Update on load, resize, and image load
-    updateContainerWidth();
-    window.addEventListener('resize', updateContainerWidth);
-    const afterImg = document.getElementById('inline-result-image');
-    if (afterImg) {
-        afterImg.addEventListener('load', updateContainerWidth);
-    }
-    const beforeImg = document.getElementById('inline-model-image');
-    if (beforeImg) {
-        beforeImg.addEventListener('load', updateContainerWidth);
-    }
-
-    // STEP 2: Listen to range input event (works for both mouse drag and touch)
+    // Listen to range input event (works for both mouse drag and touch)
     slider.addEventListener('input', (e) => {
         updateSlider(parseInt(e.target.value, 10));
     });
 
-    // STEP 3: Also handle change event as fallback
+    // Also handle change event as fallback
     slider.addEventListener('change', (e) => {
         updateSlider(parseInt(e.target.value, 10));
     });
 
-    console.log('[Fitly] Inline before/after slider initialized');
+    console.log('[Fitly] Inline before/after slider initialized (side-by-side split mode)');
 }
 
 // Expose for sidebar.js init — sidebar.js calls window.initializeCompareSlider()

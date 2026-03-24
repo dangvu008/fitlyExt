@@ -8,13 +8,20 @@
         "build": "npm run build:vendor",
         "build:vendor": "npx --yes esbuild /Users/adm/Desktop/project/fitly-fn/virtual-tryon/node_modules/@supabase/supabase-js/dist/index.mjs --bundle --minify --format=esm --outfile=lib/supabase.min.js",
         "test": "vitest --run",
-        "test:watch": "vitest"
+        "test:watch": "vitest",
+        "test:tryon": "node tests/tryon_runner.mjs",
+        "test:tryon:single": "node tests/tryon_runner.mjs --suite single_item",
+        "test:tryon:multi": "node tests/tryon_runner.mjs --suite multi_item",
+        "test:tryon:hardhat": "node tests/tryon_runner.mjs --suite hardhat",
+        "test:tryon:onmodel": "node tests/tryon_runner.mjs --suite on_model",
+        "test:tryon:dry": "node tests/tryon_runner.mjs --dry-run"
     },
     "dependencies": {
         "@supabase/supabase-js": "^2.97.0"
     },
     "devDependencies": {
         "@vitest/ui": "^1.2.0",
+        "fake-indexeddb": "^6.2.5",
         "jsdom": "^28.1.0",
         "vitest": "^1.2.0"
     }

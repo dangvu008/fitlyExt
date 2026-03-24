@@ -1,356 +1,81 @@
 /**
  * File: process_tryon.js
- * Purpose: Xử lý logic AI Virtual Try-On (gửi ảnh model và clothing lên Supabase Edge Function) 
- * Layer: Application / Feature
- * * Data Contract:
+ * Purpose: Orchestrate AI Virtual Try-On flow — auth, compress, call Edge, upload result
+ * Layer: Application / Feature (Orchestrator)
+ *
+ * Data Contract:
  * - Exports: handleProcessTryOn, handleRefundGems
+ *
+ * REFACTOR NOTE: Logic extracted to sub-modules:
+ * - resolve_tryon_auth.js  → auth + demo mode resolution
+ * - call_edge_with_retry.js → Edge Function call + 401 retry
+ * - upload_tryon_result.js  → permanent storage upload + DB update
  */
 
 import { supabase } from '../extension/config.js';
-import { isDemoMode, getAuthToken, refreshAuthToken, forceRefreshToken, backupSessionForLongOp } from './auth_state_manager.js';
-import { MOCK_TRYON_RESULTS, demoState, SUPABASE_AUTH_KEY, SUPABASE_AUTH_URL as SUPABASE_URL } from './ENVIRONMENT_CONFIG.js';
-import { handleAddUserModel } from './user_model_manager.js';
+import { isDemoMode, getAuthToken } from './auth_state_manager.js';
+import { demoState, SUPABASE_AUTH_KEY, SUPABASE_AUTH_URL as SUPABASE_URL } from './ENVIRONMENT_CONFIG.js';
 import { handleSaveRecentClothing } from './recent_clothing_manager.js';
 import { compressImageBlob, blobToBase64, COMPRESS_MAX_DIMENSION, COMPRESS_QUALITY } from './image_compressor.js';
 import { isGuestMode } from './auth_handlers.js';
 import { log } from './debug_logger.js';
 
-
-
-
-async function uploadTryonResultToStorage(tempUrl, userId, tryonId) {
-    try {
-        const response = await fetch(tempUrl);
-        const blob = await response.blob();
-
-        const fileExt = tempUrl.split('.').pop().split('?')[0] || 'jpg';
-        const fileName = `${userId}/${tryonId}.${fileExt}`;
-
-        const { error: uploadError } = await supabase
-            .storage
-            .from('tryon-results')
-            .upload(fileName, blob, {
-                contentType: blob.type,
-                upsert: true
-            });
-
-        if (uploadError) throw uploadError;
-
-        const { data: { publicUrl } } = supabase
-            .storage
-            .from('tryon-results')
-            .getPublicUrl(fileName);
-
-        let thumbnailBase64 = null;
-        try {
-            const { createThumbnailBase64 } = await import('./image_compressor.js');
-            thumbnailBase64 = await createThumbnailBase64(blob);
-        } catch (thumbErr) {
-            console.warn('[uploadTryonResult] Thumbnail creation failed (non-blocking):', thumbErr.message);
-        }
-
-        return { publicUrl, thumbnail: thumbnailBase64 };
-    } catch (error) {
-        console.error('[Fitly] Error uploading tryon result to storage:', error);
-        return null;
-    }
-}
+import { resolveTryOnAuth } from './resolve_tryon_auth.js';
+import { callEdgeWithRetry } from './call_edge_with_retry.js';
+import { uploadAndPersistResult } from './upload_tryon_result.js';
 
 export async function handleProcessTryOn(data) {
-    console.log('[DEBUG-BG-TRYON] ========== handleProcessTryOn START ==========');
-    console.log('[DEBUG-BG-TRYON] Timestamp:', new Date().toISOString());
+    log('[TRYON] handleProcessTryOn START |', new Date().toISOString());
 
-    // DEBUG: Log Supabase session state
+    // STEP 1: Resolve auth — may return demo response early
+    let authResult;
     try {
-        const { data: { session } } = await supabase.auth.getSession();
-        const ttl = session?.expires_at ? Math.floor((session.expires_at * 1000 - Date.now()) / 1000) : 'N/A';
-        console.log('[DEBUG-BG-TRYON] 💾 Supabase session:', session ? `exists (TTL: ${ttl}s)` : 'NULL');
-    } catch (storageErr) {
-        console.error('[DEBUG-BG-TRYON] ❌ Cannot check session:', storageErr);
+        authResult = await resolveTryOnAuth(data);
+    } catch (authErr) {
+        return { success: false, error: authErr.message, errorCode: authErr.errorCode };
     }
 
-    const guestMode = await isGuestMode();
-    const demoMode = await isDemoMode();
-    console.log('[DEBUG-BG-TRYON] guestMode:', guestMode, '| demoMode:', demoMode);
-    if (demoMode || guestMode || data.use_mock) {
-        await new Promise(resolve => setTimeout(resolve, 2000 + Math.random() * 1000));
-
-        let currentBalance = demoState.gemsBalance;
-        if (guestMode) {
-            const storageData = await chrome.storage.local.get('guest_gems_balance');
-            currentBalance = storageData.guest_gems_balance ?? demoState.gemsBalance;
-        }
-
-        const gemCost = data.quality === 'hd' ? 10 : 5;
-        if (currentBalance < gemCost) {
-            return {
-                success: false,
-                error: 'Không đủ gems. Đăng nhập để mua thêm gems!'
-            };
-        }
-
-        const newBalance = currentBalance - gemCost;
-        demoState.gemsBalance = newBalance;
-
-        if (guestMode) {
-            await chrome.storage.local.set({ guest_gems_balance: newBalance });
-        }
-
-        if (data.person_image && !data.person_image.startsWith('data:')) {
-            await handleAddUserModel({
-                imageUrl: data.person_image,
-                source: 'tryon',
-                label: 'Ảnh thử đồ'
-            });
-        }
-
-        await handleSaveRecentClothing({
-            imageUrl: data.clothing_image,
-            sourceUrl: data.source_url,
-            name: data.clothing_name
-        });
-
-        const resultUrl = MOCK_TRYON_RESULTS[Math.floor(Math.random() * MOCK_TRYON_RESULTS.length)];
-
-        return {
-            success: true,
-            result_image_url: resultUrl,
-            tryon_id: 'tryon-' + Date.now(),
-            gems_used: gemCost,
-            provider_used: data.use_mock ? 'mock-dev' : (guestMode ? 'guest-demo' : 'demo'),
-            gems_remaining: newBalance,
-        };
+    if (authResult.demoResponse) {
+        return authResult.demoResponse;
     }
 
-    // STEP 1: SW keep-alive — prevent Chrome from killing SW during long processing
-    // 15s interval with dual-API ping for maximum reliability
+    const { accessToken } = authResult;
+
+    // STEP 2: SW keep-alive — prevent Chrome from killing SW during long processing
     let keepAliveTick = 0;
     const keepAliveInterval = setInterval(() => {
         keepAliveTick++;
         chrome.runtime.getPlatformInfo().catch(() => { });
-        // Alternate with getManifest() every other tick as fallback
         if (keepAliveTick % 2 === 0) {
             try { chrome.runtime.getManifest(); } catch (_) { }
         }
     }, 15000);
 
-
-
     try {
-        // STEP 2: Force refresh token to get maximum TTL (~1 hour)
-        // forceRefreshToken() now uses supabase.auth.refreshSession() internally
-        // so Supabase client stays in sync — no need for separate fallback chain
-        console.log('[DEBUG-BG-TRYON] STEP 2: Calling forceRefreshToken()...');
-        let accessToken;
-        try {
-            accessToken = await forceRefreshToken();
-            console.log('[DEBUG-BG-TRYON] forceRefreshToken result:', accessToken ? `token exists (${accessToken.substring(0, 30)}...)` : 'NULL');
-            // Backup session before long operation — protects against SW restart mid-process
-            if (accessToken) await backupSessionForLongOp();
-        } catch (forceRefreshErr) {
-            console.error('[DEBUG-BG-TRYON] ❌ forceRefreshToken threw error:', forceRefreshErr);
-            console.error('[DEBUG-BG-TRYON] errorCode:', forceRefreshErr.errorCode);
-            // Fallback: try getting existing session from Supabase client
-            try {
-                const { data: { session } } = await supabase.auth.getSession();
-                if (session?.access_token) {
-                    const sessionTTL = session.expires_at
-                        ? Math.floor((session.expires_at * 1000 - Date.now()) / 1000)
-                        : 0;
-                    if (sessionTTL > 0) {
-                        accessToken = session.access_token;
-                        console.log('[DEBUG-BG-TRYON] ✅ Fallback: got token from Supabase session, TTL:', sessionTTL, 's');
-                    }
-                }
-            } catch (_) { /* exhausted */ }
-        }
+        // STEP 3: Normalize + compress images
+        const { modelImage, compressedClothing } = await _prepareImages(data);
 
-        if (!accessToken) {
-            console.error('[DEBUG-BG-TRYON] ❌ NO TOKEN after all refresh attempts — returning error');
-            log('[handleProcessTryOn] ❌ No token after all refresh attempts');
-            return { success: false, error: 'Chưa đăng nhập. Vui lòng đăng nhập để sử dụng AI try-on.' };
-        }
+        // STEP 4: Call Edge Function with provider auto-selection + retry
+        const result = await callEdgeWithRetry({
+            modelImage,
+            clothingImages: compressedClothing,
+            quality: data.quality || 'standard',
+            accessToken,
+            tryOnMode: data.tryon_mode,
+            providerPreference: data.provider_preference || 'auto',
+            bypassCache: !!data.bypass_cache,
+        });
 
-        // DEBUG: decode JWT để kiểm tra token có valid không trước khi gửi
-        try {
-            const parts = accessToken.split('.');
-            if (parts.length === 3) {
-                const payload = JSON.parse(atob(parts[1]));
-                const expMs = (payload.exp || 0) * 1000;
-                const diffSec = Math.floor((expMs - Date.now()) / 1000);
-                log('[handleProcessTryOn] 🔑 Token to send: sub=' + payload.sub + ', role=' + payload.role + ', TTL=' + diffSec + 's, expired=' + (diffSec <= 0));
-            }
-        } catch (_) { }
-
-        let clothingImages = [];
-        if (data.clothing_images && Array.isArray(data.clothing_images)) {
-            clothingImages = data.clothing_images;
-        } else if (data.clothing_image) {
-            clothingImages = [{
-                image: data.clothing_image,
-                category: data.clothing_category || 'top',
-                name: data.clothing_name || 'Item',
-                image_type: data.image_type || 'unknown'
-            }];
-        }
-
-        const compressedClothing = await Promise.all(clothingImages.map(async (item) => {
-            if (item.image && item.image.startsWith('data:') && item.image.length > 500_000) {
-                try {
-                    const resp = await fetch(item.image);
-                    const blob = await resp.blob();
-                    const compressedBlob = await compressImageBlob(blob, COMPRESS_MAX_DIMENSION, COMPRESS_QUALITY);
-                    return { ...item, image: await blobToBase64(compressedBlob) };
-                } catch (compErr) {
-                    return item;
-                }
-            }
-            return item;
-        }));
-
-        let modelImage = data.model_image || data.person_image;
-        if (modelImage && modelImage.startsWith('data:') && modelImage.length > 500_000) {
-            try {
-                const resp = await fetch(modelImage);
-                const blob = await resp.blob();
-                const compressedBlob = await compressImageBlob(blob, COMPRESS_MAX_DIMENSION, COMPRESS_QUALITY);
-                modelImage = await blobToBase64(compressedBlob);
-            } catch (compressErr) {
-                console.warn('[handleProcessTryOn] Model image compression failed, using original:', compressErr.message);
-            }
-        }
-
-        // STEP 5: Helper — gọi Edge Function với token + timeout 5 phút
-        const EDGE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
-        const callTryOnEdge = (token) => {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), EDGE_TIMEOUT_MS);
-
-            return fetch(`${SUPABASE_URL}/functions/v1/process-tryon`, {
-                method: 'POST',
-                signal: controller.signal,
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'apikey': SUPABASE_AUTH_KEY,
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    model_image: modelImage,
-                    clothing_images: compressedClothing,
-                    quality: data.quality || 'standard',
-                }),
-            }).finally(() => clearTimeout(timeoutId));
-        };
-
-        // STEP 6: Gọi lần đầu
-        console.log('[DEBUG-BG-TRYON] STEP 6: Calling Edge Function (first attempt)...');
-        console.log('[DEBUG-BG-TRYON] Edge Function URL:', `${SUPABASE_URL}/functions/v1/process-tryon`);
-        const edgeCallStart = Date.now();
-        let response;
-        try {
-            response = await callTryOnEdge(accessToken);
-        } catch (fetchErr) {
-            if (fetchErr.name === 'AbortError') {
-                return {
-                    success: false,
-                    error: 'Xử lý ảnh quá lâu (timeout). Vui lòng thử lại.',
-                    errorCode: 'TIMEOUT'
-                };
-            }
-            throw fetchErr; // Re-throw network errors to outer catch
-        }
-        const edgeCallTime = Date.now() - edgeCallStart;
-        console.log('[DEBUG-BG-TRYON] Edge Function responded in', edgeCallTime, 'ms, status:', response.status);
-        log('[handleProcessTryOn] First call status:', response.status);
-
-        // STEP 7: Nếu 401/403 → force refresh token và retry 1 lần
-        if (!response.ok && (response.status === 401 || response.status === 403)) {
-            const errBody = await response.clone().json().catch(() => ({}));
-            console.error('[DEBUG-BG-TRYON] ❌ Got', response.status, 'from Edge Function!');
-            console.error('[DEBUG-BG-TRYON] Error body:', JSON.stringify(errBody));
-            console.error('[DEBUG-BG-TRYON] Đang force refresh token để retry...');
-            log('[handleProcessTryOn] ❌ Got', response.status, '| body:', JSON.stringify(errBody));
-            log('[handleProcessTryOn] Force refreshing token for retry...');
-            let retryRefreshErr = null;
-            let newAccessToken;
-            try {
-                newAccessToken = await forceRefreshToken(true);
-                console.log('[DEBUG-BG-TRYON] Force refresh for retry result:', newAccessToken ? 'GOT TOKEN' : 'NULL');
-            } catch (refreshErr) {
-                console.error('[DEBUG-BG-TRYON] ❌ forceRefreshToken threw on retry:', refreshErr);
-                retryRefreshErr = refreshErr;
-                newAccessToken = null;
-            }
-
-            if (!newAccessToken) {
-                // Refresh thất bại — KHÔNG xóa tokens (user có thể re-login và retry)
-                console.error('[DEBUG-BG-TRYON] 🔴 REFRESH FAILED on retry — returning AUTH_EXPIRED (tokens preserved)');
-                console.error('[DEBUG-BG-TRYON] retryRefreshErr:', retryRefreshErr?.message || 'returned null');
-                return {
-                    success: false,
-                    error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
-                    errorCode: 'AUTH_EXPIRED'
-                };
-            }
-
-            log('[handleProcessTryOn] Token refreshed, retrying call...');
-            try {
-                response = await callTryOnEdge(newAccessToken);
-            } catch (retryFetchErr) {
-                if (retryFetchErr.name === 'AbortError') {
-                    return {
-                        success: false,
-                        error: 'Xử lý ảnh quá lâu (timeout). Vui lòng thử lại.',
-                        errorCode: 'TIMEOUT'
-                    };
-                }
-                throw retryFetchErr;
-            }
-            log('[handleProcessTryOn] Retry call status:', response.status);
-
-            if (!response.ok) {
-                // Retry vẫn fail → KHÔNG xóa tokens, chỉ trả AUTH_EXPIRED
-                if (response.status === 401 || response.status === 403) {
-                    const retryBody = await response.json().catch(() => ({}));
-                    console.error('[DEBUG-BG-TRYON] 🔴 RETRY also got', response.status, '— returning AUTH_EXPIRED');
-                    console.error('[DEBUG-BG-TRYON] Retry error body:', JSON.stringify(retryBody));
-                    log('[handleProcessTryOn] Retry auth failed, body:', retryBody);
-                    // Clear stale session — double 401 means token is irrecoverably invalid
-                    try {
-                        await supabase.auth.signOut({ scope: 'local' });
-                        console.log('[DEBUG-BG-TRYON] Cleared stale session after double 401');
-                    } catch (_) { /* ignore */ }
-                    return {
-                        success: false,
-                        error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
-                        errorCode: 'AUTH_EXPIRED'
-                    };
-                }
-                // Non-auth error on retry — fall through to STEP 8
-            }
-        }
-
-        // STEP 8: Xử lý các lỗi khác (non-auth)
-        if (!response.ok) {
-            const errorResult = await response.json().catch(() => ({}));
-            return {
-                success: false,
-                error: errorResult.message || errorResult.error || `Lỗi AI try-on (${response.status})`,
-            };
-        }
-
-        const result = await response.json();
-
-        // STEP 9: Lưu clothing vào recent history
-        if (clothingImages.length > 0) {
+        // STEP 5: Save recent clothing
+        if (compressedClothing.length > 0) {
             await handleSaveRecentClothing({
-                imageUrl: clothingImages[0].image,
+                imageUrl: compressedClothing[0].image,
                 sourceUrl: data.source_url || '',
-                name: clothingImages[0].name
+                name: compressedClothing[0].name,
             });
         }
 
-        // STEP 10: Update gems balance cho sidebar
+        // STEP 6: Update gems balance
         if (result.gems_remaining !== undefined) {
             demoState.gemsBalance = result.gems_remaining;
             chrome.runtime.sendMessage({
@@ -359,61 +84,38 @@ export async function handleProcessTryOn(data) {
             }).catch(() => { });
         }
 
-        // STEP 11: Async upload kết quả lên Supabase Storage (không block UI)
-        const tryonId = result.tryon_id;
-        const tempUrl = result.result_image_url;
-
-        if (tryonId && tempUrl && tempUrl.startsWith('http')) {
-            setTimeout(async () => {
-                try {
-                    const currentToken = await getAuthToken();
-                    const userData = await chrome.storage.local.get(['user']);
-                    const userId = userData.user?.id;
-                    if (!userId || !currentToken) return;
-
-                    const uploadData = await uploadTryonResultToStorage(tempUrl, userId, tryonId);
-                    if (!uploadData?.publicUrl) return;
-
-                    const updateResponse = await fetch(`${SUPABASE_URL}/rest/v1/tryon_history?id=eq.${tryonId}`, {
-                        method: 'PATCH',
-                        headers: {
-                            'Authorization': `Bearer ${currentToken}`,
-                            'apikey': SUPABASE_AUTH_KEY,
-                            'Content-Type': 'application/json',
-                            'Prefer': 'return=minimal'
-                        },
-                        body: JSON.stringify({ result_image_url: uploadData.publicUrl })
-                    });
-
-                    if (updateResponse.ok) {
-                        if (uploadData.thumbnail) {
-                            const thumbStore = await chrome.storage.local.get('tryon_thumbnails');
-                            const thumbnails = thumbStore.tryon_thumbnails || {};
-                            thumbnails[tryonId] = uploadData.thumbnail;
-                            const keys = Object.keys(thumbnails);
-                            if (keys.length > 20) keys.slice(0, keys.length - 20).forEach(k => delete thumbnails[k]);
-                            await chrome.storage.local.set({ tryon_thumbnails: thumbnails });
-                        }
-                    } else {
-                        console.warn('[Fitly] Lỗi update permanent URL trong DB:', await updateResponse.text());
-                    }
-                } catch (err) {
-                    console.error('[Fitly] Upload tryon result (async) error:', err);
-                }
-            }, 100);
-        }
+        // STEP 7: Upload result to permanent storage
+        const finalImageUrl = await uploadAndPersistResult({
+            tryonId: result.tryon_id,
+            tempUrl: result.result_image_url,
+        });
 
         return {
             success: true,
-            result_image_url: result.result_image_url,
+            result_image_url: finalImageUrl,
             result_image: result.result_image,
             tryon_id: result.tryon_id,
             gems_used: result.gems_used,
             gems_remaining: result.gems_remaining,
             cached: result.cached || false,
+            prompt_used: result.prompt_used || null,
+            provider: result.provider || result.provider_used || null,
+            model: result.model || null,
+            mode_used: result.mode_used || data.tryon_mode || null,
+            warning: result.warning || null,
         };
     } catch (error) {
-        console.error('[Fitly] Edge Function connection error:', error);
+        // Typed errors from sub-modules
+        if (error.errorCode) {
+            return {
+                success: false,
+                error: error.message,
+                errorCode: error.errorCode,
+                retry_after: error.retry_after || null,
+            };
+        }
+        // Network / unexpected errors
+        console.error('[Fitly] Process try-on error:', error);
         if (error.name === 'AbortError') {
             return { success: false, error: 'Xử lý ảnh quá lâu. Vui lòng thử lại.', errorCode: 'TIMEOUT' };
         }
@@ -423,6 +125,85 @@ export async function handleProcessTryOn(data) {
     }
 }
 
+/**
+ * Normalize clothing images array and compress large base64 images.
+ */
+async function _prepareImages(data) {
+    let clothingImages = [];
+    if (data.clothing_images && Array.isArray(data.clothing_images)) {
+        clothingImages = data.clothing_images;
+    } else if (data.clothing_image) {
+        clothingImages = [{
+            image: data.clothing_image,
+            category: data.clothing_category || 'top',
+            name: data.clothing_name || 'Item',
+            image_type: data.image_type || 'unknown'
+        }];
+    }
+
+    const compressedClothing = await Promise.all(clothingImages.map(async (item) => {
+        if (item.image && item.image.startsWith('data:') && item.image.length > 500_000) {
+            try {
+                const resp = await fetch(item.image);
+                const blob = await resp.blob();
+                const compressedBlob = await compressImageBlob(blob, COMPRESS_MAX_DIMENSION, COMPRESS_QUALITY);
+                return { ...item, image: await blobToBase64(compressedBlob) };
+            } catch (_) { return item; }
+        }
+        return item;
+    }));
+
+    let modelImage = data.model_image || data.person_image;
+    if (modelImage && modelImage.startsWith('data:') && modelImage.length > 500_000) {
+        try {
+            const resp = await fetch(modelImage);
+            const blob = await resp.blob();
+            const compressedBlob = await compressImageBlob(blob, COMPRESS_MAX_DIMENSION, COMPRESS_QUALITY);
+            modelImage = await blobToBase64(compressedBlob);
+        } catch (compressErr) {
+            console.warn('[TRYON] Model image compression failed, using original:', compressErr.message);
+        }
+    }
+
+    return { modelImage, compressedClothing };
+}
+
+// ============================================================================
+// REFUND ABUSE PREVENTION — Rate-limit + validation (security fix)
+// ============================================================================
+const _refundRateLimit = new Map();  // key: userId → { count, windowStart }
+const _REFUND_MAX_PER_WINDOW = 3;
+const _REFUND_WINDOW_MS = 60_000;   // 1 minute
+const _GEM_COST_STANDARD = 10;       // Must match frontend GEM_COST_STANDARD
+
+/** Check rate limit — returns true if allowed, false if exceeded */
+function _checkRefundRateLimit(userId) {
+    const now = Date.now();
+
+    // Memory cleanup: purge expired entries when Map grows large
+    if (_refundRateLimit.size > 50) {
+        for (const [key, entry] of _refundRateLimit) {
+            if (now - entry.windowStart > _REFUND_WINDOW_MS * 2) {
+                _refundRateLimit.delete(key);
+            }
+        }
+    }
+
+    const entry = _refundRateLimit.get(userId);
+
+    if (!entry || (now - entry.windowStart) > _REFUND_WINDOW_MS) {
+        // New window
+        _refundRateLimit.set(userId, { count: 1, windowStart: now });
+        return true;
+    }
+
+    if (entry.count >= _REFUND_MAX_PER_WINDOW) {
+        return false;  // Rate limited
+    }
+
+    entry.count++;
+    return true;
+}
 
 export async function handleRefundGems(data) {
     const guestMode = await isGuestMode();
@@ -431,14 +212,38 @@ export async function handleRefundGems(data) {
 
     log('[Fitly] Processing gem refund:', data.reason, 'Amount:', refundAmount);
 
+    // SECURITY: Validate refund amount — only allow standard gem cost
+    if (refundAmount > _GEM_COST_STANDARD || refundAmount <= 0) {
+        console.warn('[Fitly] Refund rejected: invalid amount', refundAmount, 'expected <=', _GEM_COST_STANDARD);
+        return { success: false, error: 'Invalid refund amount' };
+    }
+
+    // SECURITY: maxBalance cap — refund must not push balance above pre-tryon level
+    const maxBalance = typeof data.maxBalance === 'number' ? data.maxBalance : null;
+
     if (demoMode || guestMode) {
+        // SECURITY: Guest/demo rate-limit using session key
+        const guestKey = 'guest_' + (guestMode ? 'guest' : 'demo');
+        if (!_checkRefundRateLimit(guestKey)) {
+            return { success: false, error: 'Quá nhiều yêu cầu hoàn gem. Vui lòng thử lại sau.' };
+        }
+
         let currentBalance = demoState.gemsBalance;
         if (guestMode) {
             const storageData = await chrome.storage.local.get('guest_gems_balance');
             currentBalance = storageData.guest_gems_balance ?? demoState.gemsBalance;
         }
 
-        const newBalance = currentBalance + refundAmount;
+        // SECURITY: Cap refund so balance never exceeds pre-tryon level
+        let cappedRefund = refundAmount;
+        if (maxBalance != null) {
+            cappedRefund = Math.min(refundAmount, Math.max(0, maxBalance - currentBalance));
+            if (cappedRefund <= 0) {
+                return { success: true, gems_remaining: currentBalance, newBalance: currentBalance, capped: true };
+            }
+        }
+
+        const newBalance = currentBalance + cappedRefund;
         demoState.gemsBalance = newBalance;
 
         if (guestMode) {
@@ -461,27 +266,41 @@ export async function handleRefundGems(data) {
         const userId = tokenData.user?.id;
         if (!userId) return { success: false, error: 'User missing' };
 
-        const refundResponse = await fetch(`${SUPABASE_URL}/functions/v1/refund-gems`, {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${token}`,
-                'apikey': SUPABASE_AUTH_KEY,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                user_id: userId,
-                amount: refundAmount,
-                reason: data.reason || 'Image validation failed',
-                provider: data.provider || 'unknown'
-            }),
-        });
-
-        if (!refundResponse.ok) {
-            console.error('[Fitly] DB Refund failed:', await refundResponse.text());
-            return { success: false, error: 'Refund request failed' };
+        // SECURITY: Rate-limit per authenticated user
+        if (!_checkRefundRateLimit(userId)) {
+            console.warn('[Fitly] Refund rate-limited for user:', userId);
+            return { success: false, error: 'Quá nhiều yêu cầu hoàn gem. Vui lòng thử lại sau.' };
         }
 
-        const result = await refundResponse.json();
+        // SECURITY: If maxBalance provided, cap refund to prevent balance exceeding pre-tryon level
+        let cappedAmount = refundAmount;
+        if (maxBalance != null) {
+            // First get current balance to compute cap
+            const { data: currentBal } = await supabase
+                .from('profiles')
+                .select('gems_balance')
+                .eq('id', userId)
+                .single();
+            if (currentBal?.gems_balance != null) {
+                cappedAmount = Math.min(refundAmount, Math.max(0, maxBalance - currentBal.gems_balance));
+                if (cappedAmount <= 0) {
+                    return { success: true, gems_remaining: currentBal.gems_balance, newBalance: currentBal.gems_balance, capped: true };
+                }
+            }
+        }
+
+        const { data: newBalance, error: rpcError } = await supabase.rpc('refund_gems_atomic', {
+            p_user_id: userId,
+            p_amount: cappedAmount,
+            p_tryon_id: data.tryonId || null
+        });
+
+        if (rpcError) {
+            console.error('[Fitly] DB Refund RPC failed:', rpcError.message, rpcError.code);
+            return { success: false, error: 'Refund request failed: ' + rpcError.message };
+        }
+
+        const result = { gems_remaining: newBalance };
 
         if (result.gems_remaining !== undefined) {
             demoState.gemsBalance = result.gems_remaining;
@@ -491,7 +310,7 @@ export async function handleRefundGems(data) {
             }).catch(() => { });
         }
 
-        return { success: true, gems_remaining: result.gems_remaining };
+        return { success: true, gems_remaining: result.gems_remaining, newBalance: result.gems_remaining };
     } catch (error) {
         console.error('[Fitly] handleRefundGems error:', error);
         return { success: false, error: error.message };

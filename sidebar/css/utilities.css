@@ -1,0 +1,188 @@
+/* ===========================================
+   UTILITIES
+   =========================================== */
+.shortcuts-hint {
+  text-align: center;
+  padding: 12px;
+  font-size: 10px;
+  color: var(--color-foreground-muted);
+  border-top: 1px solid var(--color-border);
+  margin-top: auto;
+}
+
+.shortcuts-hint kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  font-family: monospace;
+  background: var(--color-background-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  margin: 0 2px;
+  font-weight: 600;
+  color: var(--color-foreground);
+}
+
+/* ===========================================
+   CUSTOM TOOLTIP
+   =========================================== */
+#global-tooltip {
+  position: fixed;
+  padding: 6px 12px;
+  background: var(--color-primary-dark);
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-family-body);
+  border-radius: var(--radius-sm);
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(5px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  box-shadow: var(--shadow-md);
+  white-space: nowrap;
+}
+
+#global-tooltip.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Triangle arrow for tooltip */
+#global-tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border-width: 5px;
+  border-style: solid;
+  border-color: var(--color-primary-dark) transparent transparent transparent;
+}
+
+#global-tooltip.bottom::after {
+  top: auto;
+  bottom: 100%;
+  border-color: transparent transparent var(--color-primary-dark) transparent;
+}
+
+/* ===========================================
+   ERROR OVERLAY - ANIME STYLE
+   =========================================== */
+.error-wrapper {
+  border: 1px solid #ef9a9a;
+  /* Red 200 */
+  box-shadow:
+    0 10px 40px rgba(239, 83, 80, 0.15),
+    0 0 0 1px rgba(255, 255, 255, 0.9) inset;
+}
+
+.error-title {
+  color: #c62828;
+  /* Red 800 */
+}
+
+.error-apology {
+  font-size: 13px;
+  color: var(--color-primary-dark);
+  font-weight: 500;
+  margin: -4px 0 8px;
+  opacity: 0.85;
+  text-align: center;
+}
+
+.error-message {
+  background: #ffebee;
+  /* Red 50 */
+  color: #b71c1c;
+  border: 1px solid #ffcdd2;
+  font-style: normal;
+  margin-bottom: 20px;
+}
+
+.error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.btn-sm {
+  padding: 8px 16px;
+  font-size: 13px;
+  height: 36px;
+}
+
+/* Animations for Error Mascot */
+.tear-drop {
+  animation: tearDrop 2s infinite ease-in;
+  transform-origin: 70px 105px;
+}
+
+@keyframes tearDrop {
+  0% {
+    transform: scale(0) translateY(0);
+    opacity: 0;
+  }
+
+  30% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+
+  100% {
+    transform: scale(1) translateY(20px);
+    opacity: 0;
+  }
+}
+
+.question-mark {
+  animation: floatQuestion 3s infinite ease-in-out;
+  transform-origin: center;
+}
+
+@keyframes floatQuestion {
+
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+
+  50% {
+    transform: translateY(-10px) rotate(10deg);
+  }
+}
+
+.sad-eyes text {
+  font-family: monospace;
+  /* Ensure consistent rendering */
+}
+
+/* Success & Error Overlay Styles */
+.success-actions,
+.error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  justify-content: center;
+  width: 100%;
+}
+
+.success-title {
+  color: #4CAF50;
+}
+
+.error-title {
+  color: #F44336;
+}
+
+.success-message,
+.error-message {
+  font-size: 14px;
+  color: #5d4037;
+  margin-bottom: 8px;
+  line-height: 1.5;
+}
+

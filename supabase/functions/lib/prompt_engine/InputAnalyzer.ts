@@ -53,7 +53,7 @@ export class InputAnalyzer {
                     body: JSON.stringify({
                         input: {
                             prompt: INPUT_ANALYZER_PROMPT,
-                            image_input: [productImageUrl, personImageUrl],
+                            image_input: [personImageUrl, productImageUrl],  // ✅ Person first — matches prompt order
                         },
                     }),
                 }

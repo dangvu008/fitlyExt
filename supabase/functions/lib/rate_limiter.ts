@@ -3,6 +3,11 @@
  * Purpose: Rate limiting middleware để giới hạn số requests per user per minute
  * Layer: Infrastructure
  * 
+ * @deprecated - Not currently imported by any Edge Function.
+ *   process-tryon uses DB-based rate limiting via check_rate_limit RPC instead.
+ *   Kept for potential future use in other Edge Functions.
+ *   TODO: Remove if not adopted by v2.0
+ * 
  * Data Contract:
  * - Input: { userId: string, limit: number, windowMs: number }
  * - Output: { allowed: boolean, remaining: number, resetAt: Date }

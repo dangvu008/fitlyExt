@@ -23,10 +23,23 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-// CORS headers
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+import { createCorsHeaders } from '../lib/security_headers.ts'
+
+// URL validation helper
+function isValidHttpsUrl(urlStr: string): boolean {
+  if (!urlStr) return false;
+  try {
+    const parsed = new URL(urlStr);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+// Name sanitization helper
+function sanitizeName(name: string, maxLength = 200): string {
+  if (!name) return '';
+  return name.replace(/<[^>]*>/g, '').trim().slice(0, maxLength);
 }
 
 interface AddWardrobeRequest {
@@ -47,6 +60,9 @@ interface AddWardrobeResponse {
 }
 
 serve(async (req) => {
+  const origin = req.headers.get('Origin');
+  const corsHeaders = createCorsHeaders(origin);
+
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
@@ -58,7 +74,7 @@ serve(async (req) => {
     if (!authHeader) {
       return new Response(
         JSON.stringify({ error: 'Missing authorization header' }),
-        { 
+        {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           status: 401
         }
@@ -73,11 +89,11 @@ serve(async (req) => {
     // Verify JWT và extract user_id
     const token = authHeader.replace('Bearer ', '')
     const { data: { user }, error: authError } = await supabase.auth.getUser(token)
-    
+
     if (authError || !user) {
       return new Response(
         JSON.stringify({ error: 'Invalid or expired token' }),
-        { 
+        {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           status: 401
         }
@@ -86,15 +102,39 @@ serve(async (req) => {
 
     // 2. Parse request body
     const body: AddWardrobeRequest = await req.json()
-    
+
     if (!body.image_url || !body.category) {
       return new Response(
         JSON.stringify({ error: 'Missing required fields: image_url, category' }),
-        { 
+        {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           status: 400
         }
       )
+    }
+
+    if (!isValidHttpsUrl(body.image_url)) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid image_url format. Must be HTTPS.' }),
+        {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          status: 400
+        }
+      )
+    }
+
+    if (body.source_url && !isValidHttpsUrl(body.source_url)) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid source_url format. Must be HTTPS.' }),
+        {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          status: 400
+        }
+      )
+    }
+
+    if (body.name) {
+      body.name = sanitizeName(body.name);
     }
 
     // Validate category
@@ -102,7 +142,7 @@ serve(async (req) => {
     if (!validCategories.includes(body.category)) {
       return new Response(
         JSON.stringify({ error: `Invalid category. Must be one of: ${validCategories.join(', ')}` }),
-        { 
+        {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           status: 400
         }
@@ -130,7 +170,7 @@ serve(async (req) => {
           free_slots_remaining: freeSlots || 0,
           message: 'Item already in wardrobe'
         }),
-        { 
+        {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           status: 200
         }
@@ -145,7 +185,7 @@ serve(async (req) => {
       console.error('Error checking quota:', quotaError)
       return new Response(
         JSON.stringify({ error: 'Failed to check wardrobe quota' }),
-        { 
+        {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           status: 500
         }
@@ -165,12 +205,12 @@ serve(async (req) => {
 
       if (!profile || profile.gems_balance < 1) {
         return new Response(
-          JSON.stringify({ 
+          JSON.stringify({
             error: 'Insufficient gems. You need 1 gem to add more items to wardrobe.',
             requires_gems: true,
             gems_needed: 1
           }),
-          { 
+          {
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             status: 402 // Payment Required
           }
@@ -188,7 +228,7 @@ serve(async (req) => {
         console.error('Error deducting gems:', deductError)
         return new Response(
           JSON.stringify({ error: 'Failed to deduct gems' }),
-          { 
+          {
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             status: 500
           }
@@ -214,7 +254,7 @@ serve(async (req) => {
 
     if (insertError) {
       console.error('Error inserting wardrobe item:', insertError)
-      
+
       // Rollback: Refund gems if deducted
       if (gemsDeducted > 0) {
         await supabase.rpc('add_gems', {
@@ -226,7 +266,7 @@ serve(async (req) => {
 
       return new Response(
         JSON.stringify({ error: 'Failed to add item to wardrobe' }),
-        { 
+        {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           status: 500
         }
@@ -247,7 +287,7 @@ serve(async (req) => {
 
     return new Response(
       JSON.stringify(response),
-      { 
+      {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         status: 200
       }
@@ -255,13 +295,13 @@ serve(async (req) => {
 
   } catch (error) {
     console.error('Add wardrobe error:', error)
-    
+
     return new Response(
-      JSON.stringify({ 
+      JSON.stringify({
         error: 'Internal server error',
-        message: error.message 
+        message: error.message
       }),
-      { 
+      {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         status: 500
       }

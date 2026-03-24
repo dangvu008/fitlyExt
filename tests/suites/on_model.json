@@ -1,0 +1,70 @@
+{
+    "name": "On-Model Extraction & Traditional",
+    "description": "Test extracting clothing from on-model photos and traditional outfits",
+    "cases": [
+        {
+            "id": "onmodel_01_bodycon_transfer",
+            "name": "On-Model: Black Bodycon Dress Transfer",
+            "description": "Extract black bodycon dress from on-model photo → apply to girl model",
+            "model": "models/model_girl_glasses.jpg",
+            "clothing": [
+                {
+                    "image": "clothing/black_bodycon_dress_1772789683633.png",
+                    "category": "top",
+                    "name": "Black Bodycon Dress",
+                    "is_primary": true,
+                    "transfer_mode": "full_outfit"
+                }
+            ],
+            "quality": "standard",
+            "visualChecks": [
+                "Only the DRESS is transferred, not the original model",
+                "Target girl's face and identity PRESERVED",
+                "Background from target image PRESERVED",
+                "No original model's body parts in output"
+            ]
+        },
+        {
+            "id": "onmodel_02_kimono",
+            "name": "On-Model: Beach Kimono Transfer",
+            "description": "Extract beach kimono from on-model photo → apply to girl model",
+            "model": "models/model_girl_glasses.jpg",
+            "clothing": [
+                {
+                    "image": "clothing/beach_kimono_1772789835807.png",
+                    "category": "top",
+                    "name": "Beach Kimono",
+                    "is_primary": true,
+                    "transfer_mode": "full_outfit"
+                }
+            ],
+            "quality": "standard",
+            "visualChecks": [
+                "Kimono pattern and style correctly transferred",
+                "Target girl's face PRESERVED",
+                "No source model bleed into output"
+            ]
+        },
+        {
+            "id": "onmodel_03_ao_dai",
+            "name": "Traditional: Áo Dài on Girl",
+            "description": "Vietnamese Áo Dài (on-model) → apply to Áo Dài girl model",
+            "model": "models/model_girl_aodai.jpg",
+            "clothing": [
+                {
+                    "image": "clothing/ao_dai_red_1772789887230.png",
+                    "category": "top",
+                    "name": "Red Áo Dài",
+                    "is_primary": true,
+                    "transfer_mode": "full_outfit"
+                }
+            ],
+            "quality": "standard",
+            "visualChecks": [
+                "Áo Dài silhouette and details preserved",
+                "Target person's face and hair PRESERVED",
+                "Traditional garment draping looks natural"
+            ]
+        }
+    ]
+}

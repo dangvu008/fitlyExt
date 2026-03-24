@@ -40,7 +40,7 @@ export async function handleGetSettings() {
         return {
             success: true,
             settings: {
-                language: storage.extension_locale || 'vi',
+                language: storage.extension_locale || 'en',
                 theme: storage.extension_theme || 'dark',
                 qualityPreference: storage.extension_quality || 'standard',
             },

@@ -1,0 +1,150 @@
+/**
+ * File: prompt_engine/IdentityRefiner.ts
+ * Purpose: When identity verification fails, re-generates image with strict identity lock
+ * Layer: Application (Quality Recovery)
+ * Domain: Try-On → [Pipeline refinement pass]
+ *
+ * Data Contract:
+ * - Input:  original person image, draft result image, clothing reference images
+ * - Output: refined image URL (or null if refinement fails)
+ *
+ * Flow: Build identity refinement prompt → call AI with draft + original → return corrected image
+ * Ported from: fitly-source/supabase/functions/virtual-try-on/index.ts (lines 371-459)
+ */
+
+export interface RefinementResult {
+    refinedImageUrl: string | null
+    success: boolean
+    error?: string
+}
+
+export class IdentityRefiner {
+    private replicateApiKey: string
+    private replicateModel: string
+
+    constructor(replicateApiKey: string, replicateModel: string = 'google/gemini-2.5-flash-image') {
+        this.replicateApiKey = replicateApiKey
+        this.replicateModel = replicateModel
+    }
+
+    /**
+     * Attempt to refine a try-on result that failed identity verification.
+     * Takes the draft result + original person image and re-generates with strict identity lock.
+     */
+    async refine(
+        draftResultUrl: string,
+        originalPersonUrl: string,
+        clothingImageUrls: string[],
+        isOutfitMode: boolean = false,
+    ): Promise<RefinementResult> {
+        console.log('[IdentityRefiner] Starting identity refinement pass...')
+
+        const mode = isOutfitMode ? 'FULL OUTFIT' : 'INDIVIDUAL ITEMS'
+
+        // Build the refinement prompt
+        const refinementPrompt = `IDENTITY LOCK REFINEMENT (STRICT)
+
+MODE: ${mode}
+INPUT A: Draft try-on result image (use this as OUTFIT/APPLIED GARMENT source)
+INPUT B: Original target person image (ABSOLUTE identity/pose/background source)
+
+TASK:
+- Extract ONLY garment details from INPUT A: item type, color, pattern, logo, material, layering.
+- Re-apply those garments onto INPUT B.
+- Preserve INPUT B exactly for: face, hairline, ears, neck skin, arms, hands,
+  body proportions, pose, camera framing, and background.
+
+NON-NEGOTIABLE BODY GEOMETRY LOCK:
+- Head size relative to shoulders and torso MUST remain identical to INPUT B.
+- Neck length/thickness, shoulder width, torso length, arm length, hand size, leg length, and waist position MUST remain identical to INPUT B.
+- Do NOT slim the body, enlarge the head, narrow the shoulders, shorten the torso, or lengthen the limbs.
+
+ACCESSORY / HEADWEAR LOCK:
+- If INPUT B includes a hardhat, helmet, hat, glasses, or safety gear, preserve it exactly and naturally.
+
+STRICT RULES:
+- Never copy person identity from INPUT A.
+- Never copy body geometry, pose, or background from INPUT A.
+- If there is any head/neck seam mismatch, correct it to natural anatomy.
+- Keep clothing details photorealistic and faithful to references.
+
+OUTPUT: One corrected photorealistic image where person identity is from INPUT B and outfit is preserved from INPUT A.`
+
+        // Build multi-image prompt parts
+        const promptParts = [
+            refinementPrompt,
+            '\n=== INPUT A: DRAFT TRY-ON RESULT (extract applied outfit from here) ===',
+        ]
+
+        // Add clothing reference labels
+        if (clothingImageUrls.length > 0) {
+            promptParts.push('\n=== CLOTHING REFERENCES (preserve these garments accurately) ===')
+            clothingImageUrls.forEach((_, idx) => {
+                promptParts.push(`REFERENCE ITEM ${idx + 1}`)
+            })
+        }
+
+        promptParts.push('\n=== INPUT B: ORIGINAL TARGET PERSON (identity source — THIS is the person who must appear in the output) ===')
+
+        try {
+            // Call Replicate with person-first image order for identity anchoring
+            // Images: [originalPerson (identity anchor), draftResult (outfit source), ...clothingRefs]
+            const allImageUrls = [originalPersonUrl, draftResultUrl, ...clothingImageUrls]
+
+            const response = await fetch('https://api.replicate.com/v1/predictions', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${this.replicateApiKey}`,
+                    'Content-Type': 'application/json',
+                    'Prefer': 'wait',
+                },
+                body: JSON.stringify({
+                    model: this.replicateModel,
+                    input: {
+                        prompt: promptParts.join('\n'),
+                        image: allImageUrls[0],
+                        ...(allImageUrls[1] ? { image_b: allImageUrls[1] } : {}),
+                        ...(allImageUrls[2] ? { image_c: allImageUrls[2] } : {}),
+                    },
+                }),
+            })
+
+            if (!response.ok) {
+                const errorText = await response.text()
+                console.error('[IdentityRefiner] API error:', response.status, errorText)
+                return { refinedImageUrl: null, success: false, error: `API error: ${response.status}` }
+            }
+
+            const data = await response.json()
+
+            // Replicate image output — check for image URL in output
+            const output = data.output
+            let refinedImageUrl: string | null = null
+
+            if (typeof output === 'string' && output.startsWith('http')) {
+                refinedImageUrl = output
+            } else if (Array.isArray(output)) {
+                // Find first URL-like string in output
+                refinedImageUrl = output.find((item: string) =>
+                    typeof item === 'string' && (item.startsWith('http') || item.startsWith('data:image'))
+                ) || null
+            }
+
+            if (refinedImageUrl) {
+                console.log('[IdentityRefiner] Refinement successful — got corrected image')
+                return { refinedImageUrl, success: true }
+            }
+
+            console.error('[IdentityRefiner] No image in refinement response')
+            return { refinedImageUrl: null, success: false, error: 'No image in response' }
+
+        } catch (error) {
+            console.error('[IdentityRefiner] Error:', error)
+            return {
+                refinedImageUrl: null,
+                success: false,
+                error: error instanceof Error ? error.message : 'Unknown error',
+            }
+        }
+    }
+}

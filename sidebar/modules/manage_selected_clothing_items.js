@@ -61,7 +61,15 @@ function toggleClothingSelection(item) {
         item.category = state.selectedCategory || 'top';
     }
 
-    const existingIndex = state.selectedItems.findIndex(i => i.imageUrl === item.imageUrl);
+    const incomingOriginalUrl = item._originalUrl || item.originalUrl || null;
+    const existingIndex = state.selectedItems.findIndex(i =>
+        i.imageUrl === item.imageUrl
+        || (incomingOriginalUrl && (
+            i._originalUrl === incomingOriginalUrl
+            || i.originalUrl === incomingOriginalUrl
+            || i.imageUrl === incomingOriginalUrl
+        ))
+    );
 
     if (existingIndex > -1) {
         // Deselect current item if it's already selected
@@ -79,6 +87,9 @@ function toggleClothingSelection(item) {
         }
         if (!item.imageType) {
             item.imageType = 'unknown';
+        }
+        if (!item.originalUrl && item._originalUrl) {
+            item.originalUrl = item._originalUrl;
         }
 
         // STEP: Duplicate category detection — warn for stacking top/bottom/dress
@@ -144,6 +155,7 @@ function toggleClothingSelection(item) {
     /* We trigger full UI updates */
     if (window.updateUI) updateUI();
     if (window.renderClothingHistory) renderClothingHistory();
+    if (window.renderOutfitSlotsGrid) renderOutfitSlotsGrid();
     saveSelectedItems();
 
     // Tier 1: Quick image quality check (async, non-blocking)
@@ -223,6 +235,11 @@ async function loadRecentClothing() {
         }
     }
 
+    // STEP 3: Inject SAMPLE_WARDROBE_ITEMS if wardrobe is empty
+    if (state.recentClothing.length === 0 && window.SAMPLE_WARDROBE_ITEMS) {
+        state.recentClothing = window.SAMPLE_WARDROBE_ITEMS.map(i => ({ ...i }));
+    }
+
     renderClothingHistory();
 }
 
@@ -266,6 +283,7 @@ function renderClothingHistory() {
         const isSaved = item.saved;
         const hasSourceUrl = item.sourceUrl && item.sourceUrl.startsWith('http');
         const isLocalUpload = item.sourceType === 'local_upload';
+        const isSample = item.isSample;
         const poseLabel = item.name || item.pose || t('clothing_history.default_pose');
 
         return `
@@ -281,8 +299,8 @@ function renderClothingHistory() {
                      data-cache-key="${item.cachedKey || item.id || ''}">
                 <div class="thumbnail-overlay">
                     <span class="thumbnail-label">${poseLabel}</span>
+                    ${isSample ? `<span class="clothing-badge sample-badge" style="background:var(--color-primary); color:white; padding:2px 4px; border-radius:4px; font-size:10px; margin-left:4px; line-height:1;">Mẫu</span>` : ''}
                 </div>
-                <div class="status-dot"></div>
                 ${item.tryCount > 1 ? `<span class="clothing-try-count">×${item.tryCount}</span>` : ''}
                 <button class="clothing-quick-try" data-action="quick-try" title="${t('clothing_history.quick_try_tooltip')}">
                     ✨ ${t('clothing_history.quick_try_button')}
@@ -300,6 +318,9 @@ function renderClothingHistory() {
     }).join('');
 
     cacheLocalUploadImages();
+
+    // Keep outfit slots grid in sync when clothing history re-renders
+    if (window.renderOutfitSlotsGrid) renderOutfitSlotsGrid();
 
     grid.querySelectorAll('img[data-cache-key]').forEach(img => {
         img.addEventListener('error', async function () {
@@ -329,7 +350,7 @@ function renderClothingHistory() {
             // Retry 3: thử fetch qua background service worker (bypass CORS)
             else if (!this.dataset.retried && this.src && this.src.startsWith('http')) {
                 this.dataset.retried = 'true';
-                fetchImageViaBackground(this.src).then(dataUrl => {
+                fetchImageViaBackground(this.src, this.dataset.sourceUrl || null).then(dataUrl => {
                     if (dataUrl) {
                         this.src = dataUrl;
                         this.style.opacity = '1';
@@ -389,6 +410,10 @@ function renderClothingHistory() {
 }
 
 async function deleteClothingFromHistory(clothingId, imageUrl) {
+    if (clothingId && clothingId.startsWith('sample-')) {
+        await toggleHideClothingItem(clothingId, imageUrl);
+    }
+
     try {
         const response = await chrome.runtime.sendMessage({
             type: 'DELETE_RECENT_CLOTHING',
@@ -463,27 +488,98 @@ async function clearClothingHistory() {
 }
 
 /**
+ * Toggle visibility of the outfit slots section based on mixMatchMode.
+ * When mix-match is OFF, the "Chọn đồ phối" section is hidden.
+ */
+function _syncOutfitSlotsVisibility() {
+    const section = document.getElementById('clothing-history-section');
+    const bubbles = document.getElementById('selected-items-bubbles');
+
+    const targets = [section, bubbles].filter(Boolean);
+
+    targets.forEach(el => {
+        if (state.mixMatchMode) {
+            el.classList.remove('mix-match-hidden');
+        } else {
+            el.classList.add('mix-match-hidden');
+        }
+    });
+}
+
+function _syncMixMatchToggleUI(toggleBtn) {
+    if (!toggleBtn) return;
+    toggleBtn.classList.toggle('active', state.mixMatchMode);
+    _syncOutfitSlotsVisibility();
+}
+
+function _getLocalStorage(keys) {
+    return new Promise((resolve, reject) => {
+        try {
+            chrome.storage.local.get(keys, (result) => {
+                const runtimeError = chrome.runtime?.lastError;
+                if (runtimeError) {
+                    reject(runtimeError);
+                    return;
+                }
+                resolve(result || {});
+            });
+        } catch (error) {
+            reject(error);
+        }
+    });
+}
+
+function _setLocalStorage(items) {
+    return new Promise((resolve, reject) => {
+        try {
+            chrome.storage.local.set(items, () => {
+                const runtimeError = chrome.runtime?.lastError;
+                if (runtimeError) {
+                    reject(runtimeError);
+                    return;
+                }
+                resolve();
+            });
+        } catch (error) {
+            reject(error);
+        }
+    });
+}
+
+/**
  * Initialize the mix-match toggle button.
  * Loads persisted state from chrome.storage.local.
  */
 function initMixMatchToggle() {
     const toggleBtn = document.getElementById('mix-match-toggle');
     if (!toggleBtn) return;
+    if (toggleBtn.dataset.initialized === 'true') return;
 
-    // Load persisted state
-    chrome.storage.local.get(['fitly_mix_match_mode'], (result) => {
-        state.mixMatchMode = result.fitly_mix_match_mode === true;
-        if (state.mixMatchMode) {
-            toggleBtn.classList.add('active');
-        }
-    });
+    toggleBtn.dataset.initialized = 'true';
+
+    let userInteracted = false;
+    _syncMixMatchToggleUI(toggleBtn);
+
+    // Load persisted state without overriding user interactions that happen first.
+    _getLocalStorage(['fitly_mix_match_mode'])
+        .then((result) => {
+            if (userInteracted) return;
+            state.mixMatchMode = result.fitly_mix_match_mode === true;
+            _syncMixMatchToggleUI(toggleBtn);
+        })
+        .catch((error) => {
+            console.warn('[Fitly] Failed to hydrate mix-match mode:', error?.message || error);
+        });
 
     toggleBtn.addEventListener('click', () => {
+        userInteracted = true;
         state.mixMatchMode = !state.mixMatchMode;
-        toggleBtn.classList.toggle('active', state.mixMatchMode);
+        _syncMixMatchToggleUI(toggleBtn);
 
         // Persist
-        chrome.storage.local.set({ fitly_mix_match_mode: state.mixMatchMode });
+        _setLocalStorage({ fitly_mix_match_mode: state.mixMatchMode }).catch((error) => {
+            console.error('[Fitly] Failed to persist mix-match mode:', error);
+        });
 
         // When switching to single mode and multiple items selected, keep only primary
         if (!state.mixMatchMode && state.selectedItems.length > 1) {

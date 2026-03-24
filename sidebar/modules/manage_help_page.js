@@ -67,12 +67,11 @@ function copySupportEmail() {
     const email = 'support@fitly.app';
     navigator.clipboard.writeText(email).then(() => {
         if (typeof showToast === 'function') {
-            const locale = window.currentLocale || 'vi';
-            showToast(t('help_page.email_copied', locale), 'success');
+            showToast(t('help_page.email_copied'), 'success');
         }
     }).catch(() => {
         if (typeof showToast === 'function') {
-            showToast('Cannot copy', 'error');
+            showToast(t('cannot_copy', { default: 'Cannot copy' }), 'error');
         }
     });
 }

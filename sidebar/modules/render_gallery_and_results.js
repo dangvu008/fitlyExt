@@ -19,15 +19,6 @@ function updateGalleryUI() {
     const container = document.getElementById('results-grid');
     if (!container) return;
 
-    if (state.results.length === 0) {
-        state.results = [
-            { id: 101, name: 'Everyday Chic', imageUrl: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=500&auto=format&fit=crop&q=60', timestamp: Date.now() - 7200000, matchPercentage: 98, tag: 'latest' },
-            { id: 102, name: 'Office Ready', imageUrl: 'https://images.unsplash.com/photo-1487222477894-8943e31ef7b2?w=500&auto=format&fit=crop&q=60', timestamp: Date.now() - 86400000, matchPercentage: 92, tag: 'shared' },
-            { id: 103, name: 'Gala Evening', imageUrl: 'https://images.unsplash.com/photo-1566174053879-31528523f8ae?w=500&auto=format&fit=crop&q=60', timestamp: Date.now() - 172800000, matchPercentage: 99, tag: 'draft' },
-            { id: 104, name: 'City Walker', imageUrl: 'https://images.unsplash.com/photo-1552374196-1ab2a1c593e8?w=500&auto=format&fit=crop&q=60', timestamp: Date.now() - 259200000, matchPercentage: 88, tag: 'archived' }
-        ];
-    }
-
     const filtered = filterResults(state.results);
     if (filtered.length === 0) {
         container.innerHTML = `<div class="gallery-empty-state"><span class="material-symbols-outlined">photo_library</span><p>${t('no_results')}</p></div>`;
@@ -81,22 +72,31 @@ function renderSelectedBubbles() {
     container.innerHTML = allItems.map((item, index) => {
         const isPrimary = item.imageUrl === state.clothingImage;
         const realIndex = state.selectedItems.indexOf(item);
+        const primaryTitle = t('selected_item.primary_tooltip', { default: 'Primary item' });
+        const setPrimaryTitle = t('selected_item.set_primary_tooltip', { default: 'Click to set as primary item' });
+        const itemLabel = t('selected_item.label', { default: 'Item' });
         return `
         <div class="selected-item-bubble ${isPrimary ? 'primary-bubble' : ''}"
              data-index="${realIndex}"
-             title="${isPrimary ? 'Item chính' : 'Click để đặt làm item chính'}"
+             title="${isPrimary ? primaryTitle : setPrimaryTitle}"
              style="animation-delay: ${index * 0.08}s">
-            <img src="${item.imageUrl}" alt="${item.category}" referrerpolicy="no-referrer">
+            <img src="${item._cachedDataUrl || item.imageUrl}" alt="${item.category}" referrerpolicy="no-referrer">
             ${isPrimary ? '<div class="bubble-primary-badge">★</div>' : ''}
-            <div class="bubble-category-badge">${getCategoryLabel(item.category) || 'Item'}</div>
+            <div class="bubble-category-badge">${getCategoryLabel(item.category) || itemLabel}</div>
             <button class="bubble-remove-btn" data-index="${realIndex}" title="${t('remove_selection')}">
                 <span class="material-symbols-outlined">close</span>
             </button>
         </div>
     `}).join('');
 
-    // Pre-fetch external images via service worker for CORS
+    // Pre-fetch external images via service worker for CORS and set result
     container.querySelectorAll('img').forEach(img => {
+        const bubbleEl = img.closest('.selected-item-bubble');
+        const index = bubbleEl ? parseInt(bubbleEl.dataset.index) : NaN;
+        const item = !isNaN(index) ? state.selectedItems[index] : null;
+        if (item?.sourceUrl) {
+            img.dataset.sourceUrl = item.sourceUrl;
+        }
         img.addEventListener('error', function () {
             if (this.dataset.fixed) return;
             this.dataset.fixed = 'true';
@@ -105,9 +105,18 @@ function renderSelectedBubbles() {
             }
         }, { once: true });
 
-        if (img.src && img.src.startsWith('http') && !img.src.startsWith(chrome.runtime.getURL(''))) {
+        const originalSrc = img.src;
+        if (originalSrc && originalSrc.startsWith('http') && !originalSrc.startsWith(chrome.runtime.getURL(''))) {
             if (window.fetchImageViaBackground) {
-                window.fetchImageViaBackground(img.src).catch(() => { });
+                window.fetchImageViaBackground(originalSrc, item?.sourceUrl || null).then(dataUrl => {
+                    if (dataUrl) {
+                        img.src = dataUrl;
+                        img.dataset.fixed = 'true';
+                        // Update state với cached data URL để tránh re-fetch
+                        const matched = state.selectedItems.find(i => i.imageUrl === originalSrc);
+                        if (matched) matched._cachedDataUrl = dataUrl;
+                    }
+                }).catch(() => {});
             }
         }
     });

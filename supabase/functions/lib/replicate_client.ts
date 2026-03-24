@@ -8,14 +8,16 @@
  * - Output: { predictionId: string } hoặc { status: string, output?: string, error?: string }
  * 
  * Flow:
- * 1. Get API key từ Deno.env.get('REPLICATE_API_KEY')
+ * 1. Get API key: DB encrypted (AES-256-GCM) → env fallback
  * 2. Construct request body theo Replicate API format
  * 3. POST /predictions để tạo prediction mới
  * 4. GET /predictions/{id} để poll status
  * 5. Return prediction ID hoặc status
  * 
- * Security Note: API key PHẢI lấy từ environment variable, KHÔNG hardcode
+ * Security Note: API key mã hóa AES-256-GCM trong DB, fallback env var
  */
+
+import { getDecryptedKey } from './crypto_vault.ts'
 
 export interface CreatePredictionRequest {
   prompt: string
@@ -44,14 +46,25 @@ export interface PredictionResponse {
 const GEMINI_FLASH_VERSION = 'stability-ai/sdxl:39ed52f2a78e934b3ba6e2a89f5b1c712de7dfea535525255b1aa35c5565e08b'
 
 /**
- * Get Replicate API key từ environment
+ * Get Replicate API key: DB encrypted first, env fallback
  */
-function getApiKey(): string {
-  const apiKey = Deno.env.get('REPLICATE_API_KEY')
-  if (!apiKey) {
-    throw new Error('REPLICATE_API_KEY not configured in Supabase Secrets')
+async function getApiKey(): Promise<string> {
+  // Priority 1: Encrypted key from DB
+  try {
+    const dbKey = await getDecryptedKey('replicate')
+    if (dbKey) return dbKey
+  } catch (err) {
+    console.warn('[ReplicateClient] DB key read failed, trying env fallback:', err)
   }
-  return apiKey
+
+  // Priority 2: Environment variable fallback
+  const envKey = Deno.env.get('REPLICATE_API_KEY')
+  if (envKey) return envKey
+
+  throw new Error(
+    'REPLICATE_API_KEY not found. Set encrypted key in provider_config DB ' +
+    'or configure REPLICATE_API_KEY in Supabase Secrets.'
+  )
 }
 
 /**
@@ -63,8 +76,8 @@ function getApiKey(): string {
 export async function createPrediction(
   request: CreatePredictionRequest
 ): Promise<string> {
-  const apiKey = getApiKey()
-  
+  const apiKey = await getApiKey()
+
   const requestBody = {
     version: GEMINI_FLASH_VERSION,
     input: {
@@ -78,7 +91,7 @@ export async function createPrediction(
       num_outputs: 1,
     },
   }
-  
+
   const response = await fetch('https://api.replicate.com/v1/predictions', {
     method: 'POST',
     headers: {
@@ -87,12 +100,12 @@ export async function createPrediction(
     },
     body: JSON.stringify(requestBody),
   })
-  
+
   if (!response.ok) {
     const errorText = await response.text()
     throw new Error(`Replicate API error: ${response.status} - ${errorText}`)
   }
-  
+
   const data: PredictionResponse = await response.json()
   return data.id
 }
@@ -106,8 +119,8 @@ export async function createPrediction(
 export async function getPredictionStatus(
   predictionId: string
 ): Promise<PredictionResponse> {
-  const apiKey = getApiKey()
-  
+  const apiKey = await getApiKey()
+
   const response = await fetch(
     `https://api.replicate.com/v1/predictions/${predictionId}`,
     {
@@ -118,12 +131,12 @@ export async function getPredictionStatus(
       },
     }
   )
-  
+
   if (!response.ok) {
     const errorText = await response.text()
     throw new Error(`Replicate API error: ${response.status} - ${errorText}`)
   }
-  
+
   const data: PredictionResponse = await response.json()
   return data
 }
@@ -134,8 +147,8 @@ export async function getPredictionStatus(
  * @param predictionId - ID của prediction cần cancel
  */
 export async function cancelPrediction(predictionId: string): Promise<void> {
-  const apiKey = getApiKey()
-  
+  const apiKey = await getApiKey()
+
   const response = await fetch(
     `https://api.replicate.com/v1/predictions/${predictionId}/cancel`,
     {
@@ -146,7 +159,7 @@ export async function cancelPrediction(predictionId: string): Promise<void> {
       },
     }
   )
-  
+
   if (!response.ok) {
     const errorText = await response.text()
     throw new Error(`Failed to cancel prediction: ${response.status} - ${errorText}`)
@@ -161,14 +174,14 @@ export function extractOutputUrl(prediction: PredictionResponse): string | null 
   if (!prediction.output) {
     return null
   }
-  
+
   if (typeof prediction.output === 'string') {
     return prediction.output
   }
-  
+
   if (Array.isArray(prediction.output) && prediction.output.length > 0) {
     return prediction.output[0]
   }
-  
+
   return null
 }

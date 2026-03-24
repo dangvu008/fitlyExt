@@ -17,6 +17,11 @@
  */
 
 // ==========================================
+// DEV FLAGS
+// ==========================================
+const DEV_BYPASS_LOGIN = false; // Đã đổi thành false để bắt buộc login và gọi API thật
+
+// ==========================================
 // INIT ORCHESTRATOR
 // ==========================================
 
@@ -24,43 +29,76 @@ async function init() {
     // Hiển thị loading ngay lập tức
     showSidebarLoading();
 
-    // Race: auth check vs 5s timeout
-    const authCheckPromise = checkAuthState();
-    const timeoutPromise = new Promise(resolve => setTimeout(() => resolve('TIMEOUT'), 5000));
-    const result = await Promise.race([authCheckPromise, timeoutPromise]);
+    // CRITICAL FIX: Đăng ký message listeners NGAY LẬP TỨC — TRƯỚC mọi async operations.
+    // Lý do: Khi user right-click context menu → sidePanel mở → context_menus.js gửi
+    // SHOW_PENDING_CLOTHING retries ở 800ms/2s/4s/6s/8s. Nếu listenForMessages() chỉ
+    // được gọi SAU auth check (5s) + data loads (1-3s), tất cả retries đã fire trước khi
+    // listener tồn tại → messages bị drop → user không thấy ảnh quần áo.
+    listenForMessages();
+    listenForStorageChanges();
+    setupAuthStateListener();
 
-    if (result === 'TIMEOUT') {
-        console.warn('[Fitly] Auth check timed out, showing auth section');
+    if (DEV_BYPASS_LOGIN) {
+        console.log('[Fitly] 🧪 DEV_BYPASS_LOGIN enabled — skipping auth UI, showing main content');
+        state.gemsBalance = 999;
         hideSidebarLoading();
-        showAuthSection();
+        showMainContent();
+        // IMPORTANT: Still restore auth session silently in background
+        // so Edge Function calls use real API instead of mock data.
+        // Pass silentMode=true to prevent showAuthSection() from hiding main content if auth fails
+        checkAuthState(true).then(() => {
+            console.log('[Fitly] 🔑 Background auth restore done, authenticated:', state.authenticated);
+            if (!state.authenticated) {
+                console.warn('[Fitly] ⚠️ No Supabase session found. Try-on sẽ dùng mock data. Hãy đăng nhập 1 lần để dùng API thật.');
+            }
+        }).catch(() => {});
+    } else {
+        // Race: auth check vs 5s timeout
+        const authCheckPromise = checkAuthState();
+        const timeoutPromise = new Promise(resolve => setTimeout(() => resolve('TIMEOUT'), 5000));
+        const result = await Promise.race([authCheckPromise, timeoutPromise]);
+
+        if (result === 'TIMEOUT') {
+            console.warn('[Fitly] Auth check timed out, showing auth section');
+            hideSidebarLoading();
+            showAuthSection();
+        }
+
+        // FIX: await authCheckPromise (không phải race result) để đảm bảo auth_token có sẵn
+        // trước khi loadUserModels() gọi API Supabase. Nếu auth done rồi thì resolve ngay.
+        await authCheckPromise.catch(() => { }); // không bao giờ reject, chỉ đảm bảo auth settle
     }
 
-    // FIX: await authCheckPromise (không phải race result) để đảm bảo auth_token có sẵn
-    // trước khi loadUserModels() gọi API Supabase. Nếu auth done rồi thì resolve ngay.
-    await authCheckPromise.catch(() => { }); // không bao giờ reject, chỉ đảm bảo auth settle
-
-    // Khởi tạo các modules
+    // Khởi tạo các modules — PARALLEL loading for speed
+    // Group 1: Independent data loads (run all at once)
     initWardrobe();
-    await loadUserModels();
-    await loadModelImage();
-    await checkPendingImage();
-    await loadHiddenClothingIds(); // Load hidden state before rendering clothing
-    await loadRecentClothing();
-    await loadSelectedItems();
+
+    await Promise.all([
+        // Models chain: loadUserModels → loadModelImage (dependency)
+        loadUserModels().then(() => loadModelImage()),
+        // Independent loads — no dependencies between them
+        checkPendingImage(),
+        loadHiddenClothingIds(),
+        loadRecentClothing(),
+        loadSelectedItems(),
+        loadResults(),
+    ]);
+
+    // Group 2: Depends on clothing data being loaded
     await checkPendingClothingImage();
-    await loadResults();
 
     // Setup UI interactions
     setupEventListeners();
     setupInfiniteScroll();
     initCategoryTabs();
+    if (window.initOutfitSlots) initOutfitSlots();
     initMixMatchToggle();
     initTooltipSystem();
     setupMainImageClickHandler();
     initAddWardrobeModal();
-    listenForMessages();
-    listenForStorageChanges();
-    setupAuthStateListener();
+    initUploadClothingModal();
+    // NOTE: listenForMessages, listenForStorageChanges, setupAuthStateListener
+    // đã được gọi ở đầu init() để không bỏ lỡ messages từ context menu
 
     // Add initialization for the new compare slider
     if (window.initializeCompareSlider) {

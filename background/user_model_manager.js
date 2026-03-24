@@ -16,6 +16,19 @@ import { compressImageBlob, createThumbnailBase64, generateImageHash, generatePi
 import { log } from './debug_logger.js';
 
 const MAX_USER_MODELS = 10;
+const LOCAL_DELETED_MODEL_IDS_KEY = 'fitly_deleted_model_ids';
+const LOCAL_DELETED_MODEL_URLS_KEY = 'fitly_deleted_model_urls';
+const MAX_MODEL_TOMBSTONES = 300;
+const LOCAL_PUBLIC_MODEL_FALLBACKS = [
+    { id: 'local-public-ai-male', image_url: '/assets/models/ai_generated/ai_male.png', label: 'Nam - Asian', gender: 'male', display_order: 10 },
+    { id: 'local-public-ai-female', image_url: '/assets/models/ai_generated/ai_female.png', label: 'Nữ - Asian', gender: 'female', display_order: 11 },
+    { id: 'local-public-ai-tall-thin', image_url: '/assets/models/ai_generated/ai_tall_thin.png', label: 'Nữ - Cao & Gầy', gender: 'female', display_order: 12 },
+    { id: 'local-public-ai-plus-size', image_url: '/assets/models/ai_generated/ai_plus_size.png', label: 'Nữ - Curvy / Béo', gender: 'female', display_order: 13 },
+    { id: 'local-public-ai-child', image_url: '/assets/models/ai_generated/ai_child.png', label: 'Trẻ em', gender: 'unisex', display_order: 14 },
+    { id: 'local-public-ai-middle-aged', image_url: '/assets/models/ai_generated/ai_middle_aged.png', label: 'Nam - Trung niên', gender: 'male', display_order: 15 },
+    { id: 'local-public-ai-european', image_url: '/assets/models/ai_generated/ai_european.png', label: 'Nữ - Châu Âu', gender: 'female', display_order: 16 },
+    { id: 'local-public-ai-african', image_url: '/assets/models/ai_generated/ai_african.png', label: 'Nữ - Châu Phi', gender: 'female', display_order: 17 },
+];
 
 /**
  * Normalize URL để so sánh dedup: bỏ query params, trailing slashes, lowercase
@@ -30,6 +43,118 @@ function normalizeModelUrl(url) {
     } catch {
         return url.replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
     }
+}
+
+function getLocalPublicModelFallbacks() {
+    const baseTime = Date.parse('2024-01-01T00:00:00.000Z');
+    return LOCAL_PUBLIC_MODEL_FALLBACKS.map((model, index) => ({
+        ...model,
+        _isPublic: true,
+        created_at: new Date(baseTime + index * 1000).toISOString(),
+    }));
+}
+
+function appendLocalPublicFallbacks(models, { deletedModelIds, deletedModelUrls, hiddenIds, hiddenUrls } = {}) {
+    const merged = Array.isArray(models) ? [...models] : [];
+    const existingUrls = new Set(merged.map(model => normalizeModelUrl(model?.image_url || model?.url)));
+    const existingIds = new Set(merged.map(model => model?.id).filter(Boolean));
+
+    for (const fallback of getLocalPublicModelFallbacks()) {
+        const normalizedUrl = normalizeModelUrl(fallback.image_url);
+        if (existingIds.has(fallback.id)) continue;
+        if (existingUrls.has(normalizedUrl)) continue;
+        if (deletedModelIds?.has(fallback.id)) continue;
+        if (normalizedUrl && deletedModelUrls?.has(normalizedUrl)) continue;
+        if (hiddenIds?.has(fallback.id)) continue;
+        if (normalizedUrl && hiddenUrls?.has(normalizedUrl)) continue;
+        merged.push(fallback);
+        existingIds.add(fallback.id);
+        if (normalizedUrl) existingUrls.add(normalizedUrl);
+    }
+
+    return merged;
+}
+
+function mapToStoredModel(model) {
+    const imageUrl = model.image_url || model.imageUrl || model.url;
+    return {
+        id: model.id,
+        url: imageUrl,
+        imageUrl,
+        label: model.label,
+        source: model.source || 'local_public_fallback',
+        isDefault: !!model.is_default || !!model.isDefault,
+        isPublic: !!model._isPublic || !!model.isPublic,
+        createdAt: model.created_at || model.createdAt || Date.now(),
+    };
+}
+
+async function loadDeletedModelIds() {
+    try {
+        const data = await chrome.storage.local.get([LOCAL_DELETED_MODEL_IDS_KEY]);
+        return new Set(data[LOCAL_DELETED_MODEL_IDS_KEY] || []);
+    } catch (e) {
+        return new Set();
+    }
+}
+
+async function saveDeletedModelIds(deletedIds) {
+    try {
+        const arr = [...deletedIds].slice(-MAX_MODEL_TOMBSTONES);
+        await chrome.storage.local.set({ [LOCAL_DELETED_MODEL_IDS_KEY]: arr });
+    } catch (e) {
+        console.warn('[ModelTombstone] Failed to persist deleted model IDs:', e.message);
+    }
+}
+
+async function addDeletedModelId(modelId) {
+    if (!modelId) return;
+    const deletedIds = await loadDeletedModelIds();
+    deletedIds.add(modelId);
+    await saveDeletedModelIds(deletedIds);
+}
+
+async function removeDeletedModelId(modelId) {
+    if (!modelId) return;
+    const deletedIds = await loadDeletedModelIds();
+    if (!deletedIds.has(modelId)) return;
+    deletedIds.delete(modelId);
+    await saveDeletedModelIds(deletedIds);
+}
+
+async function loadDeletedModelUrls() {
+    try {
+        const data = await chrome.storage.local.get([LOCAL_DELETED_MODEL_URLS_KEY]);
+        return new Set(data[LOCAL_DELETED_MODEL_URLS_KEY] || []);
+    } catch (e) {
+        return new Set();
+    }
+}
+
+async function saveDeletedModelUrls(deletedUrls) {
+    try {
+        const arr = [...deletedUrls].slice(-MAX_MODEL_TOMBSTONES);
+        await chrome.storage.local.set({ [LOCAL_DELETED_MODEL_URLS_KEY]: arr });
+    } catch (e) {
+        console.warn('[ModelTombstone] Failed to persist deleted model URLs:', e.message);
+    }
+}
+
+async function addDeletedModelUrl(url) {
+    const normalized = normalizeModelUrl(url);
+    if (!normalized) return;
+    const deletedUrls = await loadDeletedModelUrls();
+    deletedUrls.add(normalized);
+    await saveDeletedModelUrls(deletedUrls);
+}
+
+async function removeDeletedModelUrl(url) {
+    const normalized = normalizeModelUrl(url);
+    if (!normalized) return;
+    const deletedUrls = await loadDeletedModelUrls();
+    if (!deletedUrls.has(normalized)) return;
+    deletedUrls.delete(normalized);
+    await saveDeletedModelUrls(deletedUrls);
 }
 
 async function uploadModelImageToStorage(dataUrl, userId, modelId, imageHash = null) {
@@ -96,6 +221,11 @@ export async function handleGetUserModels() {
         const storage = await chrome.storage.local.get(['user_models', 'default_model_id']);
         let models = storage.user_models || [];
         let defaultModelId = storage.default_model_id || null;
+        const deletedModelIds = await loadDeletedModelIds();
+        const deletedModelUrls = await loadDeletedModelUrls();
+        const hiddenStore = await chrome.storage.local.get(['hidden_public_models', 'hidden_public_model_urls']);
+        const hiddenIds = new Set(hiddenStore.hidden_public_models || []);
+        const hiddenUrls = new Set(hiddenStore.hidden_public_model_urls || []);
 
         // STEP: Dedup local models bằng normalized URL + hash
         const uniqueModels = [];
@@ -103,8 +233,11 @@ export async function handleGetUserModels() {
         const seenHashes = new Set();
 
         for (const model of models) {
-            if (!model || !model.url) continue;
-            const normUrl = normalizeModelUrl(model.url);
+            if (!model || !(model.url || model.imageUrl)) continue;
+            const modelUrl = normalizeModelUrl(model.url || model.imageUrl);
+            if (model.id && deletedModelIds.has(model.id)) continue;
+            if (modelUrl && deletedModelUrls.has(modelUrl)) continue;
+            const normUrl = modelUrl;
             const hash = model.hash || null;
             const pxHash = model.pixelHash || null;
 
@@ -132,21 +265,56 @@ export async function handleGetUserModels() {
                 const currentToken = await getAuthToken();
                 const userData = await chrome.storage.local.get(['user']);
 
-                // P2 FIX: Fetch public + user models in parallel
-                const [publicModels, userModels] = await Promise.all([
+                // P2 FIX: Fetch public + user models + hidden list in parallel
+                const userId = userData.user?.id;
+                const [publicModels, userModels, dbHiddenModels] = await Promise.all([
                     fetch(
                         `${SUPABASE_URL}/rest/v1/user_models?user_id=is.null&select=id,image_url,label,gender,display_order,created_at&order=display_order.asc,created_at.asc`,
                         { headers: { 'apikey': SUPABASE_AUTH_KEY } }
                     ).then(r => r.ok ? r.json() : []).catch(() => []),
-                    currentToken && userData.user?.id
+                    currentToken && userId
                         ? fetch(
-                            `${SUPABASE_URL}/rest/v1/user_models?user_id=eq.${userData.user.id}&select=id,image_url,label,source,is_default,created_at&order=is_default.desc,created_at.desc&limit=20`,
+                            `${SUPABASE_URL}/rest/v1/user_models?user_id=eq.${userId}&select=id,image_url,label,source,is_default,created_at&order=is_default.desc,created_at.desc&limit=20`,
+                            { headers: { 'Authorization': `Bearer ${currentToken}`, 'apikey': SUPABASE_AUTH_KEY } }
+                        ).then(r => r.ok ? r.json() : []).catch(() => [])
+                        : Promise.resolve([]),
+                    // FIX: Fetch hidden public models from DB (persists across sessions)
+                    currentToken && userId
+                        ? fetch(
+                            `${SUPABASE_URL}/rest/v1/hidden_public_models?user_id=eq.${userId}&select=model_id`,
                             { headers: { 'Authorization': `Bearer ${currentToken}`, 'apikey': SUPABASE_AUTH_KEY } }
                         ).then(r => r.ok ? r.json() : []).catch(() => [])
                         : Promise.resolve([]),
                 ]);
 
-                const cloudModels = [...userModels, ...publicModels];
+                // FIX: Mark public models so sidebar can distinguish them from user models
+                publicModels.forEach(m => { m._isPublic = true; });
+
+                // FIX: Merge DB hidden list + local tombstones for filtering
+                // Add DB-persisted hidden IDs (survives logout/reinstall)
+                (dbHiddenModels || []).forEach(h => hiddenIds.add(h.model_id));
+
+                const visiblePublicModels = publicModels.filter(m => {
+                    const imgUrl = m.image_url || m.url;
+                    const normUrl = normalizeModelUrl(imgUrl);
+                    if (m?.id && deletedModelIds.has(m.id)) return false;
+                    if (normUrl && deletedModelUrls.has(normUrl)) return false;
+                    if (hiddenIds.has(m.id)) return false;
+                    if (normUrl && hiddenUrls.has(normUrl)) return false;
+                    return true;
+                });
+
+                const publicModelsWithFallback = visiblePublicModels.length > 0
+                    ? visiblePublicModels
+                    : appendLocalPublicFallbacks([], { deletedModelIds, deletedModelUrls, hiddenIds, hiddenUrls });
+
+                const visibleUserModels = (userModels || []).filter(m => {
+                    if (m?.id && deletedModelIds.has(m.id)) return false;
+                    const normUrl = normalizeModelUrl(m?.image_url || m?.url);
+                    if (normUrl && deletedModelUrls.has(normUrl)) return false;
+                    return true;
+                });
+                const cloudModels = [...visibleUserModels, ...publicModelsWithFallback];
 
                 // CLEANUP: Delete duplicate rows in DB (same storage file, different DB rows)
                 // This handles existing duplicates created before the hash-based filename fix
@@ -205,6 +373,7 @@ export async function handleGetUserModels() {
                             label: m.label,
                             source: m.source,
                             isDefault: m.is_default,
+                            isPublic: !!m._isPublic,
                             createdAt: m.created_at
                         }));
 
@@ -260,9 +429,11 @@ export async function handleGetUserModels() {
                     const finalSeenNormUrls = new Set();
                     const finalSeenHashes = new Set();
                     mergedModels = mergedModels.filter(m => {
+                        if (m?.id && deletedModelIds.has(m.id)) return false;
                         const url = m.url || m.imageUrl;
                         if (!url) return false;
                         const normUrl = normalizeModelUrl(url);
+                        if (normUrl && deletedModelUrls.has(normUrl)) return false;
                         const hash = m.hash || null;
 
                         if (finalSeenNormUrls.has(normUrl)) return false;
@@ -293,6 +464,9 @@ export async function handleGetUserModels() {
                     } else if (!defaultModelId && models.length > 0) {
                         defaultModelId = models[0].id;
                     }
+                    if (defaultModelId && !models.some(m => m.id === defaultModelId)) {
+                        defaultModelId = models.length > 0 ? models[0].id : null;
+                    }
 
                     // FIX 1: Write `models` + sync model_image key để loadModelImage() luôn có data
                     if (models.length > 0) {
@@ -314,6 +488,32 @@ export async function handleGetUserModels() {
             } catch (error) {
                 console.warn('[Fitly] Failed to fetch models from cloud, using local:', error);
             }
+        }
+
+        if (!models.some(model => model?.isPublic)) {
+            const existingIds = new Set(models.map(model => model?.id).filter(Boolean));
+            const existingUrls = new Set(models.map(model => normalizeModelUrl(model?.url || model?.imageUrl)));
+            const fallbackPublicModels = getLocalPublicModelFallbacks()
+                .filter(model => {
+                    const normalizedUrl = normalizeModelUrl(model.image_url);
+                    if (existingIds.has(model.id)) return false;
+                    if (normalizedUrl && existingUrls.has(normalizedUrl)) return false;
+                    if (deletedModelIds.has(model.id)) return false;
+                    if (normalizedUrl && deletedModelUrls.has(normalizedUrl)) return false;
+                    if (hiddenIds.has(model.id)) return false;
+                    if (normalizedUrl && hiddenUrls.has(normalizedUrl)) return false;
+                    return true;
+                })
+                .map(mapToStoredModel);
+            models = [...models, ...fallbackPublicModels];
+            if (!defaultModelId && models.length > 0) {
+                defaultModelId = models[0].id;
+            }
+        }
+
+        if (defaultModelId && !models.some(m => m.id === defaultModelId)) {
+            defaultModelId = models.length > 0 ? models[0].id : null;
+            await chrome.storage.local.set({ default_model_id: defaultModelId });
         }
 
         let thumbnails = {};
@@ -375,6 +575,8 @@ export async function handleAddUserModel(data) {
     );
     if (localExists) {
         log('[Fitly] Model already exists in local cache, skipping:', localExists.id);
+        await removeDeletedModelId(localExists.id);
+        await removeDeletedModelUrl(localExists.url || localExists.imageUrl);
         return { success: true, model: localExists, message: 'Already exists' };
     }
 
@@ -424,6 +626,8 @@ export async function handleAddUserModel(data) {
                                 return true;
                             }).slice(0, MAX_USER_MODELS);
                             await chrome.storage.local.set({ user_models: mergedModels });
+                            await removeDeletedModelId(existingModel.id);
+                            await removeDeletedModelUrl(existingModel.url || existingModel.imageUrl);
                             return { success: true, model: existingModel, message: 'Reused existing DB row' };
                         }
                     }
@@ -471,6 +675,8 @@ export async function handleAddUserModel(data) {
     models.unshift(newModel);
     models = models.slice(0, MAX_USER_MODELS);
     await chrome.storage.local.set({ user_models: models });
+    await removeDeletedModelId(newModel.id);
+    await removeDeletedModelUrl(newModel.url || newModel.imageUrl);
 
     if (thumbnailData) {
         try {
@@ -531,11 +737,107 @@ export async function handleDeleteUserModel(data) {
     if (!data.modelId) {
         return { success: false, error: 'Model ID is required' };
     }
+    await addDeletedModelId(data.modelId);
 
-    const storage = await chrome.storage.local.get(['user_models', 'default_model_id', 'model_image']);
+    const storage = await chrome.storage.local.get([
+        'user_models',
+        'default_model_id',
+        'model_image',
+        'hidden_public_models',
+        'hidden_public_model_urls'
+    ]);
     let models = storage.user_models || [];
 
     const modelToDelete = models.find(m => m.id === data.modelId);
+    const deletedUrlCandidate = data.modelUrl || modelToDelete?.url || modelToDelete?.imageUrl || '';
+    const deletedUrlNormalized = normalizeModelUrl(deletedUrlCandidate);
+    await addDeletedModelUrl(deletedUrlCandidate);
+
+    // FIX: Robust public model detection — check local flag + DB fallback
+    // Bug root cause: isPublic flag in chrome.storage can be lost (first load,
+    // network failure during cloud sync, storage race). When that happens,
+    // public models fall through to DB DELETE which silently fails (RLS blocks
+    // delete where user_id IS NULL). Model "reappears" after re-fetch.
+    let isPublicModel = !!data.isPublic || !!modelToDelete?.isPublic;
+    if (!isPublicModel && data.modelId) {
+        try {
+            // DB fallback: query user_models to check if user_id IS NULL
+            const checkResp = await fetch(
+                `${SUPABASE_URL}/rest/v1/user_models?id=eq.${data.modelId}&user_id=is.null&select=id&limit=1`,
+                { headers: { 'apikey': SUPABASE_AUTH_KEY } }
+            );
+            if (checkResp.ok) {
+                const rows = await checkResp.json();
+                if (rows && rows.length > 0) {
+                    isPublicModel = true;
+                    log('[handleDeleteUserModel] DB fallback: detected public model (user_id IS NULL):', data.modelId);
+                }
+            }
+        } catch (dbCheckErr) {
+            // Non-critical: continue with local flag
+            console.warn('[handleDeleteUserModel] DB public check failed:', dbCheckErr.message);
+        }
+    }
+
+    if (isPublicModel) {
+        const hiddenIds = storage.hidden_public_models || [];
+        if (!hiddenIds.includes(data.modelId)) {
+            hiddenIds.push(data.modelId);
+        }
+        const hiddenUrls = storage.hidden_public_model_urls || [];
+        if (deletedUrlNormalized && !hiddenUrls.includes(deletedUrlNormalized)) {
+            hiddenUrls.push(deletedUrlNormalized);
+        }
+        await chrome.storage.local.set({
+            hidden_public_models: hiddenIds,
+            hidden_public_model_urls: hiddenUrls
+        });
+
+        // FIX: Persist to DB so hide survives logout/reinstall/device change
+        try {
+            const hideToken = await getAuthToken();
+            const hideUserData = await chrome.storage.local.get(['user']);
+            const hideUserId = hideUserData.user?.id;
+            if (hideToken && hideUserId) {
+                await fetch(`${SUPABASE_URL}/rest/v1/hidden_public_models`, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${hideToken}`,
+                        'apikey': SUPABASE_AUTH_KEY,
+                        'Content-Type': 'application/json',
+                        'Prefer': 'resolution=ignore-duplicates',
+                    },
+                    body: JSON.stringify({ user_id: hideUserId, model_id: data.modelId }),
+                });
+                log('[handleDeleteUserModel] Persisted hidden public model to DB:', data.modelId);
+            }
+        } catch (persistErr) {
+            // Non-critical: local tombstone is the fallback
+            console.warn('[handleDeleteUserModel] DB persist failed (non-critical):', persistErr.message);
+        }
+
+        // Remove from local cache
+        models = models.filter(m => m.id !== data.modelId);
+        await chrome.storage.local.set({ user_models: models });
+
+        // Clean up model_image if this was the active model
+        const deletedUrl = modelToDelete?.url || modelToDelete?.imageUrl;
+        if (deletedUrl && storage.model_image === deletedUrl) {
+            const nextModel = models[0];
+            if (nextModel) {
+                await chrome.storage.local.set({ model_image: nextModel.url || nextModel.imageUrl });
+            } else {
+                await chrome.storage.local.remove('model_image');
+            }
+        }
+
+        if (storage.default_model_id === data.modelId) {
+            const newDefaultId = models.length > 0 ? models[0].id : null;
+            await chrome.storage.local.set({ default_model_id: newDefaultId });
+        }
+
+        return { success: true };
+    }
 
     models = models.filter(m => m.id !== data.modelId);
     await chrome.storage.local.set({ user_models: models });
@@ -573,16 +875,43 @@ export async function handleDeleteUserModel(data) {
             const userId = deleteUserData.user?.id;
 
             if (userId && deleteToken) {
-                await fetch(`${SUPABASE_URL}/rest/v1/user_models?id=eq.${data.modelId}`, {
+                let remoteDeleteOk = true;
+                const deleteHeaders = {
+                    'Authorization': `Bearer ${deleteToken}`,
+                    'apikey': SUPABASE_AUTH_KEY
+                };
+
+                const deleteByIdResponse = await fetch(`${SUPABASE_URL}/rest/v1/user_models?id=eq.${data.modelId}&user_id=eq.${userId}`, {
                     method: 'DELETE',
-                    headers: {
-                        'Authorization': `Bearer ${deleteToken}`,
-                        'apikey': SUPABASE_AUTH_KEY
-                    }
+                    headers: deleteHeaders
                 });
+                if (!deleteByIdResponse.ok) {
+                    const deleteErrText = await deleteByIdResponse.text().catch(() => '');
+                    remoteDeleteOk = false;
+                    console.warn('[Fitly] Supabase DB delete-by-id failed:', deleteByIdResponse.status, deleteErrText);
+                }
+
+                // Delete all duplicates with same URL for this user (safety net)
+                if (modelToDelete.url) {
+                    const encodedModelUrl = encodeURIComponent(modelToDelete.url);
+                    const deleteByUrlResponse = await fetch(
+                        `${SUPABASE_URL}/rest/v1/user_models?user_id=eq.${userId}&image_url=eq.${encodedModelUrl}`,
+                        { method: 'DELETE', headers: deleteHeaders }
+                    );
+                    if (!deleteByUrlResponse.ok) {
+                        const deleteUrlErrText = await deleteByUrlResponse.text().catch(() => '');
+                        remoteDeleteOk = false;
+                        console.warn('[Fitly] Supabase DB delete-by-url failed:', deleteByUrlResponse.status, deleteUrlErrText);
+                    }
+                }
 
                 if (modelToDelete.url && modelToDelete.url.includes('/storage/v1/object/public/user-models/')) {
-                    const filePath = `${userId}/${data.modelId}.jpg`;
+                    // Extract actual storage path from URL (handles hash-based filenames)
+                    // Upload dùng safeHash.jpg nhưng delete cũ dùng modelId.jpg → path khác → file không xoá được
+                    const urlParts = modelToDelete.url.split('/storage/v1/object/public/user-models/');
+                    const filePath = urlParts.length > 1
+                        ? urlParts[1].split('?')[0] // Strip query params (signed tokens)
+                        : `${userId}/${data.modelId}.jpg`; // Fallback nếu URL không match pattern
                     await fetch(`${SUPABASE_URL}/storage/v1/object/user-models/${filePath}`, {
                         method: 'DELETE',
                         headers: {
@@ -590,9 +919,17 @@ export async function handleDeleteUserModel(data) {
                             'apikey': SUPABASE_AUTH_KEY
                         }
                     });
-                    log(`[Fitly] Deleted remote model ${data.modelId} from Supabase DB & Storage.`);
+                    if (remoteDeleteOk) {
+                        log(`[Fitly] Deleted remote model ${data.modelId} from Supabase DB & Storage.`);
+                    } else {
+                        console.warn(`[Fitly] Model ${data.modelId} local delete done, remote DB delete had warnings.`);
+                    }
                 } else {
-                    log(`[Fitly] Deleted remote model ${data.modelId} from Supabase DB (No external static file found).`);
+                    if (remoteDeleteOk) {
+                        log(`[Fitly] Deleted remote model ${data.modelId} from Supabase DB (No external static file found).`);
+                    } else {
+                        console.warn(`[Fitly] Model ${data.modelId} local delete done, remote DB delete had warnings.`);
+                    }
                 }
             }
         } catch (err) {
@@ -736,28 +1073,4 @@ export async function handleGetModelImage() {
     } catch (error) {
         return { success: false, error: error.message };
     }
-}
-
-export function handleGetSampleModels() {
-    return {
-        success: true,
-        models: [
-            { id: 'sample-1', url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=600', label: 'Mẫu 1', source: 'sample' },
-            { id: 'sample-2', url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=600', label: 'Mẫu 2', source: 'sample' },
-            { id: 'sample-3', url: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=600', label: 'Mẫu 3', source: 'sample' },
-        ]
-    };
-}
-
-export function handleGetSampleClothing() {
-    return {
-        success: true,
-        clothing: [
-            { id: 'c1', url: 'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=400', label: 'White T-Shirt' },
-            { id: 'c2', url: 'https://images.unsplash.com/photo-1594938298603-c8148c4dae35?w=400', label: 'Blue Jeans' },
-            { id: 'c3', url: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=400', label: 'Denim Jacket' },
-            { id: 'c4', url: 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=400', label: 'Floral Dress' },
-            { id: 'c5', url: 'https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=400', label: 'Black Hoodie' },
-        ]
-    };
 }

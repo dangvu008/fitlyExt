@@ -15,8 +15,9 @@
 import { assertEquals, assert, assertStringIncludes } from "https://deno.land/std@0.208.0/assert/mod.ts";
 
 // Import production code
-import { BASE_PROMPT, CLOTHING_ACTION_MANDATE, GARMENT_REPLACEMENT_RULE } from "../functions/lib/prompt_engine/prompts/base.ts";
+import { BASE_PROMPT, CLOTHING_ACTION_MANDATE, GARMENT_REPLACEMENT_RULE, ANTI_COPY_VERIFICATION } from "../functions/lib/prompt_engine/prompts/base.ts";
 import { InputAnalyzer } from "../functions/lib/prompt_engine/InputAnalyzer.ts";
+import { SOURCE_MODULES } from "../functions/lib/prompt_engine/prompts/source_modules.ts";
 
 /**
  * G1: BASE_PROMPT contains CLOTHING CHANGE VERIFICATION (RULE 9)
@@ -146,5 +147,104 @@ Deno.test({
         assertStringIncludes(GARMENT_REPLACEMENT_RULE, "NOT replace the inner top");
 
         console.log("✅ G5: GARMENT_REPLACEMENT_RULE distinguishes outerwear from regular garments");
+    },
+});
+
+/**
+ * G6: ANTI_COPY_VERIFICATION export exists and contains contamination checklist
+ */
+Deno.test({
+    name: "G6: ANTI_COPY_VERIFICATION contains 5-point contamination checklist",
+    fn: () => {
+        assert(ANTI_COPY_VERIFICATION, "ANTI_COPY_VERIFICATION must be exported");
+        assert(ANTI_COPY_VERIFICATION.length > 500, "ANTI_COPY_VERIFICATION must be substantial");
+
+        // RULE 10 header
+        assertStringIncludes(ANTI_COPY_VERIFICATION, "RULE 10");
+        assertStringIncludes(ANTI_COPY_VERIFICATION, "IMAGE_A SEPARATION VERIFICATION");
+
+        // 5-point checklist
+        assertStringIncludes(ANTI_COPY_VERIFICATION, "BACKGROUND CHECK");
+        assertStringIncludes(ANTI_COPY_VERIFICATION, "BODY/POSE CHECK");
+        assertStringIncludes(ANTI_COPY_VERIFICATION, "BODY PROPORTIONS CHECK");
+        assertStringIncludes(ANTI_COPY_VERIFICATION, "FACE SOURCE CHECK");
+        assertStringIncludes(ANTI_COPY_VERIFICATION, "CLOTHING-ONLY TRANSFER CHECK");
+
+        // Common paste failures section
+        assertStringIncludes(ANTI_COPY_VERIFICATION, "COMMON PASTE FAILURES");
+        assertStringIncludes(ANTI_COPY_VERIFICATION, "face swap");
+
+        console.log("✅ G6: ANTI_COPY_VERIFICATION contains 5-point contamination checklist");
+    },
+});
+
+/**
+ * G7: PRODUCT_ON_MODEL contains ANTI-PASTE CONTAMINATION CHECKLIST
+ */
+Deno.test({
+    name: "G7: PRODUCT_ON_MODEL contains background isolation + body isolation + anti-face-swap rules",
+    fn: () => {
+        const onModelModule = SOURCE_MODULES.PRODUCT_ON_MODEL;
+        assert(onModelModule, "PRODUCT_ON_MODEL must exist in SOURCE_MODULES");
+
+        // Anti-paste contamination section
+        assertStringIncludes(onModelModule, "ANTI-PASTE CONTAMINATION CHECKLIST");
+
+        // Background isolation
+        assertStringIncludes(onModelModule, "BACKGROUND ISOLATION");
+        assertStringIncludes(onModelModule, "Zero pixels from IMAGE_A's background");
+
+        // Body isolation
+        assertStringIncludes(onModelModule, "BODY ISOLATION");
+        assertStringIncludes(onModelModule, "IMAGE_B's body, NOT IMAGE_A's model's body");
+
+        // Anti-face-swap-only
+        assertStringIncludes(onModelModule, "ANTI-FACE-SWAP-ONLY");
+        assertStringIncludes(onModelModule, "Do NOT just take IMAGE_A and swap the face");
+
+        // Canvas metaphor
+        assertStringIncludes(onModelModule, "Start with IMAGE_B as your CANVAS");
+
+        console.log("✅ G7: PRODUCT_ON_MODEL contains background isolation + body isolation + anti-face-swap rules");
+    },
+});
+
+/**
+ * G8: PromptAssembler injects ANTI_COPY_VERIFICATION when PRODUCT_ON_MODEL is active
+ */
+Deno.test({
+    name: "G8: PromptAssembler injects ANTI_COPY_VERIFICATION when PRODUCT_ON_MODEL module is present",
+    fn: async () => {
+        // Dynamically import PromptAssembler to test injection logic
+        const { PromptAssembler } = await import("../functions/lib/prompt_engine/PromptAssembler.ts");
+        const { InputAnalyzer } = await import("../functions/lib/prompt_engine/InputAnalyzer.ts");
+
+        const analyzer = new InputAnalyzer("fake-key");
+        const analysis = analyzer.fallbackAnalysis();
+
+        const assembler = new PromptAssembler(analysis);
+
+        // Pass WITH PRODUCT_ON_MODEL → should include ANTI_COPY_VERIFICATION
+        const passWithModel = {
+            template: 'CORE_SINGLE_ITEM',
+            modules: ['PRODUCT_ON_MODEL', 'ITEM_TOP'],
+        };
+        const promptWithModel = assembler.assemble(passWithModel);
+        assertStringIncludes(promptWithModel, "RULE 10");
+        assertStringIncludes(promptWithModel, "IMAGE_A SEPARATION VERIFICATION");
+        assertStringIncludes(promptWithModel, "BACKGROUND CHECK");
+
+        // Pass WITHOUT PRODUCT_ON_MODEL → should NOT include ANTI_COPY_VERIFICATION
+        const passWithoutModel = {
+            template: 'CORE_SINGLE_ITEM',
+            modules: ['PRODUCT_FLAT_LAY', 'ITEM_TOP'],
+        };
+        const promptWithoutModel = assembler.assemble(passWithoutModel);
+        assert(
+            !promptWithoutModel.includes("RULE 10"),
+            "ANTI_COPY_VERIFICATION should NOT be injected when PRODUCT_ON_MODEL is absent"
+        );
+
+        console.log("✅ G8: PromptAssembler injects ANTI_COPY_VERIFICATION when PRODUCT_ON_MODEL module is present");
     },
 });

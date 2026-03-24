@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 
 <head>
     <meta charset="UTF-8">
@@ -9,10 +9,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&family=Cormorant+Garamond:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
         rel="stylesheet">
     <link href="https://fonts.googleapis.com/icon?family=Material+Symbols+Outlined" rel="stylesheet">
-    <link rel="stylesheet" href="sidebar.css?v=3">
+    <link rel="stylesheet" href="sidebar.css?v=7">
 </head>
 
 <body>
@@ -27,12 +27,13 @@
         <header class="header">
             <div class="logo">
                 <div class="logo-icon">
-                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M12 2L2 7L12 12L22 7L12 2Z" fill="currentColor" />
-                        <path d="M2 17L12 22L22 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                            stroke-linejoin="round" />
-                        <path d="M2 12L12 17L22 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                            stroke-linejoin="round" />
+                    <svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+                        <!-- Stylized F -->
+                        <rect x="118" y="128" width="58" height="270" rx="10" fill="currentColor"/>
+                        <rect x="118" y="128" width="180" height="56" rx="10" fill="currentColor"/>
+                        <rect x="118" y="238" width="140" height="50" rx="10" fill="currentColor"/>
+                        <!-- Dress silhouette -->
+                        <path d="M295 145C295 145 320 148 340 145L380 230L355 230L345 215L345 380C345 390 337 398 327 398L263 398C253 398 245 390 245 380L245 215L235 230L210 230L250 145C262 148 283 148 295 145Z" fill="currentColor" opacity="0.9"/>
                     </svg>
                 </div>
                 <span class="logo-text">Fitly</span>
@@ -45,7 +46,14 @@
                     <span id="gems-count" class="gem-count">49</span>
                 </button>
 
-                <!-- Profile Trigger - Avatar + Text -->
+
+                <!-- Language Header Button (Always visible - shows current language flag) -->
+                <button id="language-header-btn" class="language-header-btn" title="Language"
+                    data-i18n-title="language">
+                    <span id="header-lang-flag" class="header-lang-flag">🇺🇸</span>
+                </button>
+
+                <!-- Profile Trigger - Avatar + Text (shown when logged in via JS) -->
                 <div class="profile-wrapper">
                     <button id="profile-btn" class="profile-trigger" title="Account" data-i18n-title="account">
                         <!-- Content injected by JS -->
@@ -65,15 +73,6 @@
                         </div>
 
                         <div class="profile-menu-items">
-                            <!-- Language -->
-                            <button class="profile-menu-item" id="menu-language">
-                                <span class="material-symbols-outlined menu-icon">language</span>
-                                <span class="menu-item-text" data-i18n="language">Ngôn ngữ / Language</span>
-                                <span id="current-lang-code" class="menu-item-value">VI</span>
-                            </button>
-
-                            <div class="profile-menu-spacer hidden"></div>
-
                             <!-- Wardrobe (tạm ẩn) -->
                             <button class="profile-menu-item auth-only hidden" id="menu-wardrobe">
                                 <span class="material-symbols-outlined menu-icon">checkroom</span>
@@ -115,12 +114,6 @@
 
                             <div class="profile-menu-spacer auth-only"></div>
 
-                            <!-- Login (Guest Only) -->
-                            <button class="profile-menu-item guest-only" id="menu-login">
-                                <span class="material-symbols-outlined menu-icon" style="color: #4caf50;">login</span>
-                                <span class="menu-item-text" data-i18n="login">Đăng nhập</span>
-                            </button>
-
                             <!-- Logout (Auth Only) -->
                             <button class="profile-menu-item auth-only text-danger" id="menu-logout">
                                 <span class="material-symbols-outlined menu-icon">logout</span>
@@ -129,8 +122,16 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- Close Sidebar Button -->
+                <button id="close-sidebar-btn" class="close-sidebar-btn" title="Close sidebar"
+                    data-i18n-title="close_sidebar">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
             </div>
         </header>
+
+        <div id="floating-panel-backdrop" class="floating-panel-backdrop hidden" aria-hidden="true"></div>
 
         <!-- Gems Purchase Panel (hidden by default) -->
         <section id="gems-panel" class="gems-panel hidden">
@@ -319,7 +320,7 @@
             <div class="social-login-grid">
                 <button id="login-google-btn" class="social-btn google solo" title="Google">
                     <img src="https://www.vectorlogo.zone/logos/google/google-icon.svg" alt="Google">
-                    <span>Đăng nhập với Google</span>
+                    <span data-i18n="continue_google">Đăng nhập với Google</span>
                 </button>
                 <!-- Facebook và Apple tạm ẩn -->
                 <button id="login-facebook-btn" class="social-btn facebook" title="Facebook" style="display:none">
@@ -338,16 +339,16 @@
 
         <!-- Main Content (shown when logged in) -->
         <main id="main-content" class="main-body hidden">
-            <!-- Demo Mode Banner -->
-            <div id="demo-banner" class="demo-banner">
-                🧪 Demo Mode - Dữ liệu mẫu
-            </div>
 
             <!-- Model Section -->
             <!-- Model Section Redesigned - Main Image on Top + Thumbnails Below -->
             <section class="section model-redesign-section">
-                <div class="section-header">
+                <div class="section-header" style="justify-content: space-between;">
                     <h3 data-i18n="model_section_title">Ảnh mẫu toàn thân</h3>
+                    <label style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-secondary); cursor: pointer; user-select: none;">
+                        <input type="checkbox" id="hide-public-models-toggle">
+                        <span data-i18n="hide_public_models">Chỉ hiện ảnh tải lên</span>
+                    </label>
                 </div>
 
                 <div class="model-view-container">
@@ -384,6 +385,17 @@
                 </div>
 
                 <input type="file" id="model-upload-input" accept="image/*" hidden>
+
+                <!-- Photo Quality Tip -->
+                <div id="photo-quality-tip" class="photo-quality-tip">
+                    <div class="tip-content">
+                        <span class="material-symbols-outlined tip-icon">lightbulb</span>
+                        <p class="tip-text" data-i18n="photo_quality_tip.message">Dùng ảnh nền sạch, rõ nét → AI chính xác hơn, tiết kiệm gem 💎</p>
+                    </div>
+                    <button id="dismiss-photo-tip" class="tip-dismiss" title="Đóng" aria-label="Dismiss tip">
+                        <span class="material-symbols-outlined">close</span>
+                    </button>
+                </div>
             </section>
 
             <!-- Mix Match Section (New Design) -->
@@ -404,8 +416,17 @@
                     <div id="clothing-image-container" class="visual-image-container">
                         <!-- Placeholder -->
                         <div id="clothing-placeholder" class="visual-placeholder">
-                            <i class="material-symbols-outlined placeholder-icon">checkroom</i>
-                            <span data-i18n="no_item_selected">Chưa chọn đồ</span>
+                            <div class="placeholder-add-circle">
+                                <span class="material-symbols-outlined placeholder-plus-icon">add</span>
+                            </div>
+                            <span class="placeholder-main-label" data-i18n="no_item_selected">Chưa chọn đồ</span>
+                            <span class="placeholder-hint">Bấm vào đây, kéo thả hoặc dán URL ảnh</span>
+                            <div class="placeholder-actions">
+                                <button id="sidebar-region-capture-btn" class="sidebar-capture-btn" title="Kéo chọn một vùng ảnh trên trang web" data-i18n-title="capture_region">
+                                    <span class="material-symbols-outlined">crop</span>
+                                    <span data-i18n="capture_region_label">Chọn vùng</span>
+                                </button>
+                            </div>
                         </div>
 
                         <!-- Image -->
@@ -432,8 +453,8 @@
                     </div>
                 </div>
 
-                <!-- Bottom Section: Selection (Replaces History) -->
-                <div class="selection-section" id="clothing-history-section"> <!-- Retain ID for JS -->
+                <!-- Bottom Section: Outfit Slots Grid -->
+                <div class="selection-section" id="clothing-history-section">
 
                     <div class="selection-header">
                         <div class="selection-title-group">
@@ -443,32 +464,163 @@
                                 <p data-i18n="mix_match_subtitle">Chọn 1 món từ mỗi danh mục để thử đồ</p>
                             </div>
                         </div>
-                        <button id="open-wardrobe-btn" class="section-action" data-i18n="your_wardrobe">Tủ đồ của
-                            bạn</button>
+                        <button id="open-wardrobe-btn" class="section-action" data-i18n="your_wardrobe">Tủ đồ của bạn</button>
                     </div>
 
-                    <!-- Tabs -->
-                    <div class="category-tabs" id="category-tabs">
-                        <button class="cat-tab active" data-category="top" data-i18n="wardrobe_tabs.top">Áo</button>
-                        <button class="cat-tab" data-category="bottom" data-i18n="wardrobe_tabs.bottom">Quần</button>
-                        <button class="cat-tab" data-category="dress" data-i18n="wardrobe_tabs.dress">Váy</button>
-                        <button class="cat-tab" data-category="shoes" data-i18n="wardrobe_tabs.shoes">Giày</button>
-                        <button class="cat-tab" data-category="accessories" data-i18n="wardrobe_tabs.accessories">Phụ
-                            kiện</button>
+                    <!-- Clothing Quality Tip -->
+                    <div id="clothing-quality-tip" class="photo-quality-tip clothing-tip">
+                        <div class="tip-content">
+                            <span class="material-symbols-outlined tip-icon">checkroom</span>
+                            <p class="tip-text" data-i18n="clothing_quality_tip.message">Ảnh sản phẩm nền trắng/trải phẳng → AI phối đồ chuẩn hơn, đỡ tốn gem 💎</p>
+                        </div>
+                        <button id="dismiss-clothing-tip" class="tip-dismiss" title="Đóng" aria-label="Dismiss tip">
+                            <span class="material-symbols-outlined">close</span>
+                        </button>
                     </div>
 
-                    <!-- Carousel (Reusing Grid ID) -->
-                    <div id="clothing-history-grid" class="item-carousel">
-                        <!-- JS injects items here -->
+                    <!-- Outfit Slots Grid (5 category slots) -->
+                    <div id="outfit-slots-grid" class="outfit-slots-grid">
+                        <!-- Slot: Áo (top) -->
+                        <div class="outfit-slot" data-slot-category="top">
+                            <button type="button" class="outfit-slot-btn" data-slot-category="top" title="Áo">
+                                <div class="outfit-slot-empty">
+                                    <span class="material-symbols-outlined slot-icon">checkroom</span>
+                                    <span class="material-symbols-outlined slot-plus">add</span>
+                                </div>
+                                <div class="outfit-slot-filled hidden">
+                                    <img class="slot-thumb" src="" alt="">
+                                    <div class="slot-change-overlay">
+                                        <span>Đổi</span>
+                                    </div>
+                                </div>
+                            </button>
+                            <button type="button" class="slot-remove-btn hidden" title="Bỏ chọn" aria-label="Bỏ chọn Áo">
+                                <span class="material-symbols-outlined">close</span>
+                            </button>
+                            <span class="slot-label" data-i18n="wardrobe_tabs.top">Áo</span>
+                        </div>
+                        <!-- Slot: Quần (bottom) -->
+                        <div class="outfit-slot" data-slot-category="bottom">
+                            <button type="button" class="outfit-slot-btn" data-slot-category="bottom" title="Quần">
+                                <div class="outfit-slot-empty">
+                                    <span class="material-symbols-outlined slot-icon">crop_square</span>
+                                    <span class="material-symbols-outlined slot-plus">add</span>
+                                </div>
+                                <div class="outfit-slot-filled hidden">
+                                    <img class="slot-thumb" src="" alt="">
+                                    <div class="slot-change-overlay">
+                                        <span>Đổi</span>
+                                    </div>
+                                </div>
+                            </button>
+                            <button type="button" class="slot-remove-btn hidden" title="Bỏ chọn" aria-label="Bỏ chọn Quần">
+                                <span class="material-symbols-outlined">close</span>
+                            </button>
+                            <span class="slot-label" data-i18n="wardrobe_tabs.bottom">Quần</span>
+                        </div>
+                        <!-- Slot: Váy/Đầm (dress) -->
+                        <div class="outfit-slot" data-slot-category="dress">
+                            <button type="button" class="outfit-slot-btn" data-slot-category="dress" title="Váy/Đầm">
+                                <div class="outfit-slot-empty">
+                                    <span class="material-symbols-outlined slot-icon">crown</span>
+                                    <span class="material-symbols-outlined slot-plus">add</span>
+                                </div>
+                                <div class="outfit-slot-filled hidden">
+                                    <img class="slot-thumb" src="" alt="">
+                                    <div class="slot-change-overlay">
+                                        <span>Đổi</span>
+                                    </div>
+                                </div>
+                            </button>
+                            <button type="button" class="slot-remove-btn hidden" title="Bỏ chọn" aria-label="Bỏ chọn Váy/Đầm">
+                                <span class="material-symbols-outlined">close</span>
+                            </button>
+                            <span class="slot-label" data-i18n="wardrobe_tabs.dress">Váy</span>
+                        </div>
+                        <!-- Slot: Giày (shoes) -->
+                        <div class="outfit-slot" data-slot-category="shoes">
+                            <button type="button" class="outfit-slot-btn" data-slot-category="shoes" title="Giày">
+                                <div class="outfit-slot-empty">
+                                    <span class="material-symbols-outlined slot-icon">footprint</span>
+                                    <span class="material-symbols-outlined slot-plus">add</span>
+                                </div>
+                                <div class="outfit-slot-filled hidden">
+                                    <img class="slot-thumb" src="" alt="">
+                                    <div class="slot-change-overlay">
+                                        <span>Đổi</span>
+                                    </div>
+                                </div>
+                            </button>
+                            <button type="button" class="slot-remove-btn hidden" title="Bỏ chọn" aria-label="Bỏ chọn Giày">
+                                <span class="material-symbols-outlined">close</span>
+                            </button>
+                            <span class="slot-label" data-i18n="wardrobe_tabs.shoes">Giày</span>
+                        </div>
+                        <!-- Slot: Phụ kiện (accessories) -->
+                        <div class="outfit-slot" data-slot-category="accessories">
+                            <button type="button" class="outfit-slot-btn" data-slot-category="accessories" title="Phụ kiện">
+                                <div class="outfit-slot-empty">
+                                    <span class="material-symbols-outlined slot-icon">eyeglasses</span>
+                                    <span class="material-symbols-outlined slot-plus">add</span>
+                                </div>
+                                <div class="outfit-slot-filled hidden">
+                                    <img class="slot-thumb" src="" alt="">
+                                    <div class="slot-change-overlay">
+                                        <span>Đổi</span>
+                                    </div>
+                                </div>
+                            </button>
+                            <button type="button" class="slot-remove-btn hidden" title="Bỏ chọn" aria-label="Bỏ chọn Phụ kiện">
+                                <span class="material-symbols-outlined">close</span>
+                            </button>
+                            <span class="slot-label" data-i18n="wardrobe_tabs.accessories">Phụ kiện</span>
+                        </div>
                     </div>
 
-                    <!-- Action Button -->
-                    <button id="try-on-btn" class="try-on-pill-btn" disabled>
-                        <div class="try-count-badge">2</div>
-                        Thử 2 món đồ ngay
-                    </button>
+                    <!-- Slot count indicator -->
+                    <div id="outfit-slot-counter" class="outfit-slot-counter">
+                        <span id="outfit-slot-count">0</span>/5
+                    </div>
+
+                    <!-- Slot Dropdown Panel (positioned absolutely, injected per-slot) -->
+                    <div id="slot-dropdown-panel" class="slot-dropdown-panel hidden">
+                        <div class="slot-dropdown-header">
+                            <span id="slot-dropdown-title" class="slot-dropdown-title">Áo</span>
+                            <div class="slot-dropdown-actions">
+                                <button type="button" id="slot-dropdown-upload-btn" class="slot-dropdown-upload-btn" title="Upload">
+                                    <span class="material-symbols-outlined">upload</span>
+                                    Upload
+                                </button>
+                                <button type="button" id="slot-dropdown-filter-btn" class="slot-dropdown-filter-btn" title="Lọc">
+                                    <span class="material-symbols-outlined">filter_alt</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div id="slot-dropdown-items" class="slot-dropdown-items">
+                            <!-- JS injects items here -->
+                        </div>
+                        <div id="slot-dropdown-empty" class="slot-dropdown-empty hidden">
+                            <span class="material-symbols-outlined">checkroom</span>
+                            <p>Chưa có item nào</p>
+                            <button type="button" class="slot-dropdown-upload-empty-btn">
+                                <span class="material-symbols-outlined">upload</span>
+                                Upload ngay
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Hidden: clothing-history-grid for backward compat with other JS -->
+                    <div id="clothing-history-grid" class="item-carousel" style="display:none;">
+                    </div>
 
                 </div>
+
+                <!-- Action Button (outside selection-section so it stays visible) -->
+                <button id="try-on-btn" class="try-on-pill-btn" disabled>
+                    <div class="try-count-badge">2</div>
+                    Thử 2 món đồ ngay
+                </button>
+
             </section>
 
             <!-- Inline Result Section (Latest Result) -->
@@ -482,7 +634,10 @@
                         </svg>
                         <span data-i18n="latest_result">Kết quả mới nhất</span>
                     </h3>
-
+                    <button id="close-inline-result-btn" class="icon-btn-plain" title="Ẩn kết quả"
+                        data-i18n-title="hide_result">
+                        <span class="material-symbols-outlined">close</span>
+                    </button>
                 </div>
 
                 <!-- Result Image Container (click to zoom) -->
@@ -495,13 +650,15 @@
 
                     <!-- Before/After Slider -->
                     <div class="image-comparison-slider">
-                        <!-- After Image (Result) -->
-                        <img id="inline-result-image" class="inline-result-image zoomable-image slider-image-after"
-                            src="" alt="Try-on result" />
-                        <!-- Before Image (Original) -->
+                        <!-- Before Image (Original Model - left side) -->
                         <div class="slider-image-before-wrapper">
                             <img id="inline-model-image" class="inline-model-image zoomable-image slider-image-before"
                                 src="" alt="Original model" />
+                        </div>
+                        <!-- After Image (Result - right side) -->
+                        <div class="slider-image-after-wrapper">
+                            <img id="inline-result-image" class="inline-result-image zoomable-image slider-image-after"
+                                src="" alt="Try-on result" />
                         </div>
                         <!-- Slider Handle -->
                         <div class="slider-handle">
@@ -520,13 +677,17 @@
                             data-i18n-title="download">
                             <span class="material-symbols-outlined">download</span>
                         </button>
-                        <button id="result-copy-btn" class="result-action-btn" title="Copy Image"
-                            data-i18n-title="copy_image">
-                            <span class="material-symbols-outlined">content_copy</span>
+                        <button id="result-share-btn" class="result-action-btn" title="Chia sẻ mạng xã hội"
+                            data-i18n-title="share">
+                            <span class="material-symbols-outlined">share</span>
                         </button>
                         <button id="result-save-btn" class="result-action-btn" title="Save to Wardrobe"
                             data-i18n-title="save_to_collection">
                             <span class="material-symbols-outlined">bookmark_border</span>
+                        </button>
+                        <button id="result-use-model-btn" class="result-action-btn" title="Dùng làm ảnh mẫu"
+                            data-i18n-title="use_as_model">
+                            <span class="material-symbols-outlined">person</span>
                         </button>
                         <button id="result-compare-btn" class="result-action-btn" title="So sánh outfit"
                             data-i18n-title="compare_outfit" style="display:none;">
@@ -538,21 +699,6 @@
 
                 <!-- Edit Section -->
                 <div class="inline-edit-section">
-                    <div class="edit-input-group">
-                        <input type="text" id="inline-edit-input" class="edit-input"
-                            placeholder="Nhập yêu cầu chỉnh sửa..." data-i18n-placeholder="edit_request_placeholder" />
-                        <button id="inline-edit-undo-btn" class="edit-undo-btn" title="Hoàn tác chỉnh sửa"
-                            aria-label="Undo edit">
-                            <span class="material-symbols-outlined">undo</span>
-                        </button>
-                        <button id="regenerate-btn" class="edit-submit-btn regenerate-btn" title="Tạo lại kết quả">
-                            <span class="material-symbols-outlined">refresh</span>
-                        </button>
-                        <button id="inline-edit-btn" class="edit-submit-btn" title="Áp dụng Edit"
-                            data-i18n-title="edit_label">
-                            <span class="material-symbols-outlined">edit_square</span>
-                        </button>
-                    </div>
                     <div id="edit-progress-note" class="edit-progress-note"></div>
                     <div class="edit-suggestions categorized-tags">
                         <div class="tag-group">
@@ -654,79 +800,17 @@
 
     <!-- Keyboard Shortcuts Hint -->
     <div class="shortcuts-hint">
-        <span title="V: Paste URL | T: Try On | C: Copy | R: Rename | 1-9: Select Result | Esc: Close"
+        <span title="V: Paste URL | T: Try On | S: Share | R: Rename | 1-9: Select Result | Esc: Close"
             data-i18n-title="shortcuts_hint">
-            <span data-i18n="shortcuts_hint">⌨️ Shortcuts:</span> <kbd>V</kbd> <kbd>T</kbd> <kbd>C</kbd>
+            <span data-i18n="shortcuts_hint">⌨️ Shortcuts:</span> <kbd>V</kbd> <kbd>T</kbd> <kbd>S</kbd>
             <kbd>R</kbd> <kbd>1-9</kbd>
         </span>
     </div>
 
     </main>
 
-    <!-- All Outfits Section (Select Looks — Full Screen Overlay, OUTSIDE main-content) -->
-    <section id="all-outfits-section" class="section all-outfits-section hidden">
-        <!-- Header -->
-        <div class="ao-header">
-            <div class="ao-header-top">
-                <div class="ao-branding">
-                    <span class="material-symbols-outlined ao-brand-icon">checkroom</span>
-                    <span class="ao-brand-text">GEMINI STYLIST</span>
-                </div>
-                <div class="ao-header-actions">
-                    <button id="ao-search-btn" class="ao-header-btn" title="Search">
-                        <span class="material-symbols-outlined">search</span>
-                    </button>
-                    <button id="ao-filter-btn" class="ao-header-btn" title="Filter">
-                        <span class="material-symbols-outlined">tune</span>
-                    </button>
-                    <button id="ao-close-btn" class="ao-header-btn" title="Close">
-                        <span class="material-symbols-outlined">close</span>
-                    </button>
-                </div>
-            </div>
-            <h2 class="ao-title" data-i18n="all_outfits.title">Select Looks</h2>
 
-            <!-- Search Bar (hidden by default) -->
-            <div id="ao-search-wrap" class="ao-search-wrap hidden">
-                <span class="material-symbols-outlined ao-search-icon">search</span>
-                <input type="text" id="ao-search-input" class="ao-search-input" placeholder="Search outfits..."
-                    data-i18n-placeholder="all_outfits.search_placeholder">
-            </div>
-
-            <!-- Tabs -->
-            <div class="ao-tabs">
-                <button class="ao-tab active" data-tab="all" data-i18n="all_outfits.tab_all">All</button>
-                <button class="ao-tab" data-tab="favorites" data-i18n="all_outfits.tab_favorites">Favorites</button>
-                <button class="ao-tab" data-tab="external" data-i18n="all_outfits.tab_external">
-                    <span class="material-symbols-outlined"
-                        style="font-size:16px;vertical-align:middle;margin-right:2px">language</span>
-                    Từ web
-                </button>
-                <button class="ao-tab" data-tab="deleted" data-i18n="all_outfits.tab_trash">
-                    <span class="material-symbols-outlined"
-                        style="font-size:16px;vertical-align:middle;margin-right:2px">delete</span>
-                    Thùng rác
-                </button>
-            </div>
-        </div>
-
-        <!-- Scrollable Grid -->
-        <div class="ao-grid-scroll">
-            <div id="all-outfits-grid" class="ao-grid">
-                <!-- Cards injected by JS -->
-            </div>
-        </div>
-
-        <!-- Sticky Bottom Bar -->
-        <div class="ao-bottom-bar">
-            <button id="ao-compare-btn" class="ao-bottom-btn ao-btn-outline" disabled>
-                <span class="material-symbols-outlined">compare</span> Compare
-            </button>
-            <button id="ao-lookbook-btn" class="ao-bottom-btn ao-btn-filled">
-                <span class="material-symbols-outlined">auto_stories</span> Lookbook
-            </button>
-        </div>
-    </section>
+    <!-- All Outfits Section REMOVED — merged into wardrobe-section -->
 
     <!-- Wardrobe Category Modal (shown when adding item from context menu) -->
     <div id="wardrobe-category-modal" class="wardrobe-category-modal-overlay hidden">
@@ -734,7 +818,7 @@
             <div class="category-modal-header">
                 <div class="category-modal-title">
                     <span class="category-modal-icon">🗂️</span>
-                    <h3>Thêm vào tủ đồ</h3>
+                    <h3 data-i18n="wardrobe_modal.title">Thêm vào tủ đồ</h3>
                 </div>
                 <button id="close-category-modal-btn" class="icon-btn-plain">
                     <span class="material-symbols-outlined">close</span>
@@ -752,54 +836,156 @@
             <!-- Image Quality Warning (shown when image doesn't meet wardrobe standards) -->
             <div id="wardrobe-quality-warning" class="wardrobe-quality-warning hidden">
                 <span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;">warning</span>
-                <span id="wardrobe-quality-warning-text">Ảnh này có thể không phù hợp để thử đồ.</span>
+                <span id="wardrobe-quality-warning-text" data-i18n="wardrobe_modal.quality_warning">Ảnh này có thể không phù hợp để thử đồ.</span>
                 <button id="wardrobe-quality-dismiss"
                     style="background:none;border:none;cursor:pointer;padding:0;margin-left:4px;opacity:0.7;font-size:16px;"
-                    title="Bỏ qua cảnh báo">×</button>
+                    title="Bỏ qua cảnh báo" data-i18n-title="quality_warning.ignore">×</button>
             </div>
 
             <!-- Item Name Input -->
             <div class="category-modal-name-wrap">
                 <input type="text" id="category-modal-name" class="category-modal-name-input"
-                    placeholder="Tên item (tùy chọn)" maxlength="60" />
+                    placeholder="Tên item (tùy chọn)" data-i18n-placeholder="item_name_optional" maxlength="60" />
             </div>
 
             <!-- Category Selection -->
-            <p class="category-modal-label">Phân loại:</p>
+            <p class="category-modal-label" data-i18n="wardrobe_modal.category_label">Phân loại:</p>
             <div class="category-chips">
-                <button class="category-chip" data-category="top">👕 Áo</button>
-                <button class="category-chip" data-category="bottom">👖 Quần</button>
-                <button class="category-chip" data-category="dress">👗 Váy/Đầm</button>
-                <button class="category-chip" data-category="shoes">👟 Giày</button>
-                <button class="category-chip" data-category="accessories">👜 Phụ kiện</button>
-                <button class="category-chip category-chip--outfit" data-category="outfit">🧍 Outfit /
-                    Lookbook</button>
+                <button class="category-chip" data-category="top">👕 <span data-i18n="upload_modal.categories.top">Áo</span></button>
+                <button class="category-chip" data-category="bottom">👖 <span data-i18n="upload_modal.categories.bottom">Quần</span></button>
+                <button class="category-chip" data-category="dress">👗 <span data-i18n="upload_modal.categories.dress">Váy/Đầm</span></button>
+                <button class="category-chip" data-category="shoes">👟 <span data-i18n="upload_modal.categories.shoes">Giày</span></button>
+                <button class="category-chip" data-category="accessories">👜 <span data-i18n="upload_modal.categories.accessories">Phụ kiện</span></button>
+                <button class="category-chip category-chip--outfit" data-category="outfit">🧍 <span data-i18n="wardrobe_modal.outfit_category">Outfit / Lookbook</span></button>
             </div>
 
             <!-- Confirm Button -->
             <button id="confirm-add-wardrobe-btn" class="btn btn-primary btn-full category-modal-confirm-btn" disabled>
                 <span class="material-symbols-outlined">checkroom</span>
-                Lưu vào tủ đồ
+                <span data-i18n="wardrobe_modal.confirm">Lưu vào tủ đồ</span>
             </button>
         </div>
     </div>
 
-    <!-- Wardrobe Page Section (Full Screen) -->
+    <!-- Upload Clothing Modal (upload from device or paste URL) -->
+    <div id="upload-clothing-modal" class="upload-clothing-modal-overlay hidden">
+        <div class="upload-clothing-card">
+            <!-- Header -->
+            <div class="upload-modal-header">
+                <div class="upload-modal-title">
+                    <span class="material-symbols-outlined">add_photo_alternate</span>
+                    <h3 data-i18n="upload_modal.title">Thêm đồ vào tủ</h3>
+                </div>
+                <button id="close-upload-modal-btn" class="icon-btn-plain">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+
+            <!-- Tabs -->
+            <div class="upload-tabs">
+                <button id="upload-tab-btn-upload" class="upload-tab-btn active">
+                    <span class="material-symbols-outlined">upload</span>
+                    <span data-i18n="upload_modal.tabs.upload">Tải ảnh lên</span>
+                </button>
+                <button id="upload-tab-btn-url" class="upload-tab-btn">
+                    <span class="material-symbols-outlined">link</span>
+                    <span data-i18n="upload_modal.tabs.url">Dán URL</span>
+                </button>
+            </div>
+
+            <!-- Tab Content: Upload -->
+            <div id="upload-content-upload" class="upload-tab-content">
+                <input type="file" id="upload-clothing-file-input" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden" />
+                <div id="upload-drop-zone" class="upload-drop-zone">
+                    <div class="upload-drop-icon-wrap">
+                        <span class="material-symbols-outlined">cloud_upload</span>
+                    </div>
+                    <p class="upload-drop-text" data-i18n="upload_modal.drop_text">Nhấn để chọn ảnh hoặc kéo thả vào đây</p>
+                    <p class="upload-drop-hint" data-i18n="upload_modal.drop_hint">JPG, PNG, WebP · Tối đa 10MB</p>
+                </div>
+            </div>
+
+            <!-- Tab Content: URL -->
+            <div id="upload-content-url" class="upload-tab-content hidden">
+                <div class="upload-url-section">
+                    <label class="upload-url-label" data-i18n="upload_modal.url_label">URL ảnh sản phẩm</label>
+                    <div class="upload-url-input-wrap">
+                        <input type="url" id="upload-clothing-url-input" class="upload-url-input" placeholder="https://example.com/image.jpg" data-i18n-placeholder="upload_modal.url_placeholder" />
+                        <button id="upload-url-submit-btn" class="upload-url-submit-btn" data-i18n-title="upload_modal.fetch_from_url">
+                            <span class="material-symbols-outlined">download</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Preview Area (shared between tabs) -->
+            <div class="upload-preview-area">
+                <img id="upload-preview-img" src="" alt="Preview" class="upload-preview-img hidden" />
+                <div id="upload-preview-placeholder" class="upload-preview-placeholder">
+                    <span class="material-symbols-outlined">image</span>
+                    <span data-i18n="upload_modal.preview_empty">Chưa có ảnh</span>
+                </div>
+            </div>
+
+            <!-- Loading Overlay -->
+            <div id="upload-loading-overlay" class="upload-loading-overlay hidden">
+                <span class="material-symbols-outlined spin-icon">progress_activity</span>
+                <span data-i18n="upload_modal.loading">Đang tải...</span>
+            </div>
+
+            <!-- Error Banner -->
+            <div id="upload-error-banner" class="upload-error-banner hidden">
+                <span class="material-symbols-outlined" style="font-size:16px;">warning</span>
+                <span id="upload-error-text">Lỗi</span>
+            </div>
+
+            <!-- Category Selection -->
+            <p class="upload-category-label" data-i18n="upload_modal.category_label">Phân loại:</p>
+            <div class="upload-category-chips">
+                <button class="upload-category-chip" data-category="top">👕 <span data-i18n="upload_modal.categories.top">Áo</span></button>
+                <button class="upload-category-chip" data-category="bottom">👖 <span data-i18n="upload_modal.categories.bottom">Quần</span></button>
+                <button class="upload-category-chip" data-category="dress">👗 <span data-i18n="upload_modal.categories.dress">Váy/Đầm</span></button>
+                <button class="upload-category-chip" data-category="shoes">👟 <span data-i18n="upload_modal.categories.shoes">Giày</span></button>
+                <button class="upload-category-chip" data-category="accessories">👜 <span data-i18n="upload_modal.categories.accessories">Phụ kiện</span></button>
+            </div>
+
+            <!-- Confirm Button -->
+            <button id="confirm-upload-clothing-btn" class="btn btn-primary btn-full upload-confirm-btn" disabled>
+                <span class="material-symbols-outlined">cloud_upload</span>
+                <span data-i18n="upload_modal.confirm">Lưu vào tủ đồ</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Wardrobe Page Section (Full Screen) — Unified: Quần áo + Outfits -->
     <section id="wardrobe-section" class="section wardrobe-section hidden">
         <!-- Header -->
         <div class="wardrobe-header">
             <div class="wardrobe-title-bar">
-                <button id="close-wardrobe-btn" class="icon-btn-plain">
-                    <span class="material-symbols-outlined">arrow_back</span>
-                </button>
-                <h2 data-i18n="your_wardrobe">Tủ đồ của bạn</h2>
+                <div class="wardrobe-title-group">
+                    <h2 data-i18n="your_wardrobe">Tủ đồ của bạn</h2>
+                </div>
                 <div class="wardrobe-actions">
-                    <span class="wardrobe-count" id="wardrobe-total-count">0 items</span>
+                    <button id="wardrobe-upload-btn" class="wardrobe-upload-btn" title="Upload ảnh vào tủ đồ" data-i18n-title="upload_modal.open_button">
+                        <span class="material-symbols-outlined">add_photo_alternate</span>
+                    </button>
                 </div>
             </div>
 
-            <!-- Search & Filter Bar -->
-            <div class="wardrobe-tools">
+            <!-- Segmented Control: 2 main tabs -->
+            <div class="wardrobe-segment" id="wardrobe-top-tabs">
+                <button class="wardrobe-seg-btn active" data-wtab="clothing">
+                    <span class="material-symbols-outlined">checkroom</span>
+                    <span data-i18n="wardrobe_page.tabs.clothing">Quần áo</span>
+                </button>
+                <button class="wardrobe-seg-btn" data-wtab="outfits">
+                    <span class="material-symbols-outlined">auto_awesome</span>
+                    <span data-i18n="wardrobe_page.tabs.outfits">Outfits</span>
+                </button>
+            </div>
+
+            <!-- Search & Filter Bar (only for Clothing tab) -->
+            <div class="wardrobe-tools" id="wardrobe-tools">
                 <div class="search-box">
                     <span class="material-symbols-outlined search-icon">search</span>
                     <input type="text" id="wardrobe-search" placeholder="Tìm kiếm..."
@@ -813,8 +999,8 @@
                 </button>
             </div>
 
-            <!-- Categories Tabs (Scrollable) -->
-            <div class="wardrobe-categories scroll-hide">
+            <!-- Categories Tabs (Scrollable) — Only shown on Quần áo tab -->
+            <div class="wardrobe-categories scroll-hide" id="wardrobe-categories">
                 <button class="wardrobe-cat-tab active" data-category="all" data-i18n="wardrobe_tabs.all">Tất
                     cả</button>
                 <button class="wardrobe-cat-tab" data-category="top" data-i18n="wardrobe_tabs.top">Áo</button>
@@ -826,9 +1012,447 @@
             </div>
         </div>
 
-        <!-- Grid Content -->
+        <!-- Clothing Grid Content (Tab: Quần áo) -->
         <div id="wardrobe-grid" class="wardrobe-grid scroll-y">
             <!-- Wardrobe items injected by JS -->
+        </div>
+
+        <!-- Outfits Content (Tab: Outfits) -->
+        <div id="wardrobe-outfits-container" class="hidden">
+            <!-- Stats bar header with multi-select toggle -->
+            <div class="ao-stats-header">
+                <div class="ao-stats-bar" id="outfit-sub-filters">
+                    <div class="ao-stat-item active" data-ofilter="all">
+                        <span class="ao-stat-value" id="stat-all-count">0</span>
+                        <span class="ao-stat-label" data-i18n="wardrobe_page.stats.all">Tất cả</span>
+                    </div>
+                    <div class="ao-stat-item" data-ofilter="favorites">
+                        <span class="ao-stat-value" id="stat-fav-count">0</span>
+                        <span class="ao-stat-label" data-i18n="wardrobe_page.stats.favorites">Yêu thích</span>
+                    </div>
+                    <div class="ao-stat-item" data-ofilter="shared">
+                        <span class="ao-stat-value" id="stat-shared-count">0</span>
+                        <span class="ao-stat-label" data-i18n="wardrobe_page.stats.shared">Đã chia sẻ</span>
+                    </div>
+                    <div class="ao-stat-item" data-ofilter="week">
+                        <span class="ao-stat-value" id="stat-week-count">0</span>
+                        <span class="ao-stat-label" data-i18n="wardrobe_page.stats.week">Tuần này</span>
+                    </div>
+                </div>
+                <button class="ao-multiselect-toggle" id="ao-multiselect-btn" title="Chọn nhiều" data-i18n-title="wardrobe_page.multi_select">
+                    <span class="material-symbols-outlined">checklist</span>
+                </button>
+            </div>
+            <div class="ao-grid-scroll">
+                <div id="all-outfits-grid" class="ao-grid">
+                    <!-- Outfit cards injected by JS -->
+                </div>
+            </div>
+            <!-- Bulk action bar (hidden by default) -->
+            <div class="ao-bulk-bar hidden" id="ao-bulk-bar">
+                <span class="ao-bulk-count" id="ao-bulk-count">0 đã chọn</span>
+                <div class="ao-bulk-actions">
+                    <button class="ao-bulk-btn" data-bulk="compare"><span class="material-symbols-outlined">compare_arrows</span> <span data-i18n="all_outfits.compare">So sánh</span></button>
+                    <button class="ao-bulk-btn danger" data-bulk="delete"><span class="material-symbols-outlined">delete</span> <span data-i18n="delete">Xóa</span></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Outfit Detail Panel (Full-screen Studio) -->
+        <div id="outfit-detail-panel" class="outfit-detail-panel hidden">
+            <div class="od-header-v2">
+                <button id="od-back-btn" class="od-back-btn-v2" title="Quay lại" data-i18n-title="back">
+                    <span class="material-symbols-outlined">arrow_back</span>
+                    <span data-i18n="outfit_detail.back">Lookbook</span>
+                </button>
+                <h3 class="od-title-v2" data-i18n="outfit_detail.title">Chỉnh sửa</h3>
+                <div class="od-header-actions">
+                    <button id="od-delete-btn" class="od-icon-btn-v2" title="Xóa outfit" data-i18n-title="outfit_detail.delete_title" type="button">
+                        <span class="material-symbols-outlined">delete</span>
+                    </button>
+                    <button id="od-save-btn" class="od-save-btn-v2" data-i18n="action.save">Lưu</button>
+                </div>
+            </div>
+
+            <div class="od-body-v2 scroll-y">
+                <section class="od-stage-panel">
+                    <div class="od-stage-meta">
+                        <div class="od-form-group od-name-group">
+                            <label for="od-outfit-name-input" class="od-panel-label" data-i18n="outfit_detail.name_label">Tên outfit</label>
+                            <input id="od-outfit-name-input" class="od-editor-input" type="text" value="Outfit" maxlength="50">
+                        </div>
+                        <div class="od-meta-row">
+                            <span id="od-source-badge" class="od-meta-pill">AI try-on</span>
+                            <span id="od-time-badge" class="od-meta-pill">Vừa tạo</span>
+                        </div>
+                    </div>
+
+                    <div class="od-style-section">
+                        <div class="od-section-head">
+                            <span class="od-panel-label" data-i18n="outfit_detail.style_label">Preset social</span>
+                            <span id="od-style-caption" class="od-style-caption">Feed-ready studio</span>
+                        </div>
+                        <div class="od-style-scroll">
+                            <button class="od-style-card active" type="button" data-style-key="editorial">
+                                <span class="od-style-kicker">Feed-ready</span>
+                                <strong class="od-style-name">Editorial</strong>
+                                <span class="od-style-note">Khung sáng, chữ serif, gọn và sang.</span>
+                            </button>
+                            <button class="od-style-card" type="button" data-style-key="street">
+                                <span class="od-style-kicker">City glow</span>
+                                <strong class="od-style-name">Street</strong>
+                                <span class="od-style-note">Đậm tương phản, hợp streetwear và nightlife.</span>
+                            </button>
+                            <button class="od-style-card" type="button" data-style-key="soft">
+                                <span class="od-style-kicker">Soft post</span>
+                                <strong class="od-style-name">Soft Minimal</strong>
+                                <span class="od-style-note">Pastel nhẹ, hợp feed lifestyle sáng màu.</span>
+                            </button>
+                            <button class="od-style-card" type="button" data-style-key="after-dark">
+                                <span class="od-style-kicker">Story mode</span>
+                                <strong class="od-style-name">After Dark</strong>
+                                <span class="od-style-note">Story dọc, mood cinematic và glow sâu.</span>
+                            </button>
+                            <button class="od-style-card" type="button" data-style-key="sun-kissed">
+                                <span class="od-style-kicker">Weekend</span>
+                                <strong class="od-style-name">Sun Kissed</strong>
+                                <span class="od-style-note">Tươi, ấm, hợp ảnh resort và outdoor.</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="od-ratio-picker">
+                        <button class="od-ratio-btn active" data-ratio="1:1">1:1</button>
+                        <button class="od-ratio-btn" data-ratio="4:5">4:5</button>
+                        <button class="od-ratio-btn" data-ratio="4:6">4:6</button>
+                        <button class="od-ratio-btn" data-ratio="9:16">9:16</button>
+                        <button class="od-ratio-btn" data-ratio="16:9">16:9</button>
+                        <button class="od-ratio-btn" data-ratio="3:4">3:4</button>
+                    </div>
+
+                    <div class="od-canvas-stage">
+                        <div class="od-canvas" id="od-canvas">
+                            <div class="od-canvas-bg" id="od-canvas-bg"></div>
+                            <div class="od-canvas-scene" id="od-canvas-scene" aria-hidden="true"></div>
+                            <div class="od-photo-frame" id="od-photo-frame">
+                                <img class="od-result-img" id="od-result-img-preview" src="" alt="Outfit result" loading="lazy" referrerpolicy="no-referrer">
+                            </div>
+                            <div class="od-canvas-overlay" id="od-canvas-overlay"></div>
+                            <button id="od-canvas-deselect" class="od-canvas-deselect" type="button" aria-label="Bỏ chọn layer" data-i18n-aria-label="outfit_detail.deselect_layer"></button>
+                            <div id="od-layer-host" class="od-layer-host"></div>
+                        </div>
+                    </div>
+
+                    <div class="od-stage-tuning">
+                        <div class="od-tune-card">
+                            <div class="od-tune-head">
+                                <span class="od-tune-label" data-i18n="outfit_detail.tuning.zoom">Zoom ảnh</span>
+                                <strong id="od-image-scale-value" class="od-tune-value">100%</strong>
+                            </div>
+                            <input id="od-image-scale-slider" class="od-range-input" type="range" min="100" max="140" value="100">
+                        </div>
+                        <div class="od-tune-card">
+                            <div class="od-tune-head">
+                                <span class="od-tune-label" data-i18n="outfit_detail.tuning.vertical_align">Canh dọc</span>
+                                <strong id="od-image-focus-value" class="od-tune-value">Giữa</strong>
+                            </div>
+                            <input id="od-image-focus-slider" class="od-range-input" type="range" min="0" max="100" value="50">
+                        </div>
+                        <div class="od-tune-card">
+                            <div class="od-tune-head">
+                                <span class="od-tune-label" data-i18n="outfit_detail.tuning.frame_inset">Khung nền</span>
+                                <strong id="od-frame-inset-value" class="od-tune-value">24px</strong>
+                            </div>
+                            <input id="od-frame-inset-slider" class="od-range-input" type="range" min="0" max="40" value="24">
+                        </div>
+                        <div class="od-tune-card">
+                            <div class="od-tune-head">
+                                <span class="od-tune-label" data-i18n="outfit_detail.tuning.overlay_strength">Glow phủ</span>
+                                <strong id="od-overlay-strength-value" class="od-tune-value">34%</strong>
+                            </div>
+                            <input id="od-overlay-strength-slider" class="od-range-input" type="range" min="0" max="100" value="34">
+                        </div>
+                    </div>
+                </section>
+
+                <section class="od-editor-section">
+                    <div class="od-tools-nav">
+                        <button class="od-tool-tab active" data-target="od-tool-text">
+                            <span class="material-symbols-outlined">title</span>
+                            <span data-i18n="outfit_detail.tabs.text">Chữ</span>
+                        </button>
+                        <button class="od-tool-tab" data-target="od-tool-bg">
+                            <span class="material-symbols-outlined">image</span>
+                            <span data-i18n="outfit_detail.tabs.background">Nền</span>
+                        </button>
+                        <button class="od-tool-tab" data-target="od-tool-filter">
+                            <span class="material-symbols-outlined">palette</span>
+                            <span data-i18n="outfit_detail.tabs.filter">Lọc</span>
+                        </button>
+                        <button class="od-tool-tab" data-target="od-tool-sticker">
+                            <span class="material-symbols-outlined">auto_awesome</span>
+                            <span data-i18n="outfit_detail.tabs.sticker">Sticker</span>
+                        </button>
+                    </div>
+
+                    <div class="od-tool-panels">
+                        <div id="od-tool-text" class="od-tool-content od-tool-content-text active">
+                            <button id="od-add-text-btn" class="od-add-text-btn">
+                                <span class="material-symbols-outlined">add</span>
+                                <span data-i18n="outfit_detail.add_text">Thêm chữ</span>
+                            </button>
+
+                            <div class="od-suggestions-section">
+                                <div class="od-suggestions-label" data-i18n="outfit_detail.quick_suggestions">Gợi ý nhanh</div>
+                                <div class="od-suggestions-grid">
+                                    <button class="od-suggestion-pill">Morning Edit</button>
+                                    <button class="od-suggestion-pill">Runway Energy</button>
+                                    <button class="od-suggestion-pill">Street Notes</button>
+                                    <button class="od-suggestion-pill">#FitlyLook</button>
+                                    <button class="od-suggestion-pill">Weekend Uniform</button>
+                                    <button class="od-suggestion-pill">After Dark</button>
+                                </div>
+                            </div>
+
+                            <div id="od-text-controls" class="od-text-controls">
+                                <div class="od-control-row">
+                                    <span class="od-control-label" data-i18n="outfit_detail.controls.font">Font</span>
+                                    <div class="od-font-scroll">
+                                        <button class="od-font-pill active" data-font="Playfair Display" type="button">Playfair</button>
+                                        <button class="od-font-pill" data-font="Manrope" type="button">Manrope</button>
+                                        <button class="od-font-pill" data-font="Cormorant Garamond" type="button">Cormorant</button>
+                                        <button class="od-font-pill" data-font="Montserrat" type="button">Montserrat</button>
+                                        <button class="od-font-pill" data-font="Inter" type="button">Inter</button>
+                                    </div>
+                                </div>
+
+                                <div class="od-control-row">
+                                    <span class="od-control-label" data-i18n="outfit_detail.controls.size">Cỡ</span>
+                                    <input id="od-size-slider" class="od-range-input od-size-slider" type="range" min="8" max="72" value="18">
+                                    <span id="od-size-value" class="od-size-value">18</span>
+                                </div>
+
+                                <div class="od-control-row">
+                                    <span class="od-control-label" data-i18n="outfit_detail.controls.color">Màu</span>
+                                    <div class="od-color-scroll">
+                                        <button class="od-color-swatch active" type="button" data-color="#ffffff" style="background:#ffffff;"></button>
+                                        <button class="od-color-swatch" type="button" data-color="#1d1721" style="background:#1d1721;"></button>
+                                        <button class="od-color-swatch" type="button" data-color="#ead8bd" style="background:#ead8bd;"></button>
+                                        <button class="od-color-swatch" type="button" data-color="#c78897" style="background:#c78897;"></button>
+                                        <button class="od-color-swatch" type="button" data-color="#6f87d6" style="background:#6f87d6;"></button>
+                                        <button class="od-color-swatch" type="button" data-color="#7ca38d" style="background:#7ca38d;"></button>
+                                        <button class="od-color-swatch" type="button" data-color="#b86b46" style="background:#b86b46;"></button>
+                                        <button class="od-color-swatch" type="button" data-color="#6d557e" style="background:#6d557e;"></button>
+                                    </div>
+                                </div>
+
+                                <div class="od-control-row od-control-row-wrap">
+                                    <span class="od-control-label" data-i18n="outfit_detail.controls.style">Kiểu</span>
+                                    <div class="od-style-btns">
+                                        <button id="od-style-bold" class="od-style-btn" type="button"><strong>B</strong></button>
+                                        <button id="od-style-italic" class="od-style-btn" type="button"><em>I</em></button>
+                                        <button id="od-style-shadow" class="od-style-btn" type="button">S</button>
+                                        <button id="od-style-bg" class="od-style-btn" type="button">■</button>
+                                    </div>
+                                    <div class="od-align-row">
+                                        <button id="od-align-left" class="od-align-btn active" data-align="left" type="button">⬅</button>
+                                        <button id="od-align-center" class="od-align-btn" data-align="center" type="button">↔</button>
+                                        <button id="od-align-right" class="od-align-btn" data-align="right" type="button">➡</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="od-legacy-fields" aria-hidden="true">
+                                <select id="od-font-select" class="od-editor-input">
+                                    <option value="Playfair Display">Playfair Display</option>
+                                    <option value="Manrope">Manrope</option>
+                                    <option value="Cormorant Garamond">Cormorant Garamond</option>
+                                    <option value="Montserrat">Montserrat</option>
+                                    <option value="Inter">Inter</option>
+                                </select>
+                                <input id="od-main-text-input" class="od-editor-input" type="text" value="OOTD Today" maxlength="40">
+                                <input id="od-hashtag-input" class="od-editor-input" type="text" value="#FitlyLook" maxlength="40">
+                            </div>
+                        </div>
+
+                        <div id="od-tool-bg" class="od-tool-content od-tool-content-bg">
+                            <div class="od-bg-section">
+                                <div class="od-suggestions-label" data-i18n="outfit_detail.sections.gradient">Gradient</div>
+                                <div class="od-bg-scroll od-bg-scroll-gradient">
+                                    <button class="od-bg-card od-bg-chip active" type="button" data-bg-key="night">
+                                        <span class="od-bg-thumb" style="background:linear-gradient(160deg,#2a1a3e,#1a1428,#0a0818);"></span>
+                                        <span class="od-bg-name">Night</span>
+                                    </button>
+                                    <button class="od-bg-card od-bg-chip" type="button" data-bg-key="ocean">
+                                        <span class="od-bg-thumb" style="background:linear-gradient(160deg,#0a2040,#0a1428,#001020);"></span>
+                                        <span class="od-bg-name">Ocean</span>
+                                    </button>
+                                    <button class="od-bg-card od-bg-chip" type="button" data-bg-key="ember">
+                                        <span class="od-bg-thumb" style="background:linear-gradient(160deg,#2a1008,#1a0808,#000000);"></span>
+                                        <span class="od-bg-name">Ember</span>
+                                    </button>
+                                    <button class="od-bg-card od-bg-chip" type="button" data-bg-key="forest">
+                                        <span class="od-bg-thumb" style="background:linear-gradient(160deg,#0a2010,#081408,#000000);"></span>
+                                        <span class="od-bg-name">Forest</span>
+                                    </button>
+                                    <button class="od-bg-card od-bg-chip" type="button" data-bg-key="sunset">
+                                        <span class="od-bg-thumb" style="background:linear-gradient(135deg,#f5a623,#e060c0,#8060e0);"></span>
+                                        <span class="od-bg-name">Sunset</span>
+                                    </button>
+                                    <button class="od-bg-card od-bg-chip" type="button" data-bg-key="noir">
+                                        <span class="od-bg-thumb" style="background:linear-gradient(160deg,#1a1a1a,#2a2a2a,#111111);"></span>
+                                        <span class="od-bg-name">Noir</span>
+                                    </button>
+                                    <button class="od-bg-card od-bg-chip" type="button" data-bg-key="pastel">
+                                        <span class="od-bg-thumb" style="background:linear-gradient(160deg,#fff8f0,#fff0f8,#f0f0ff);"></span>
+                                        <span class="od-bg-name">Pastel</span>
+                                    </button>
+                                    <button class="od-bg-card od-bg-chip" type="button" data-bg-key="studio">
+                                        <span class="od-bg-thumb" style="background:linear-gradient(160deg,#f0f0f0,#e8e8e8,#ffffff);"></span>
+                                        <span class="od-bg-name">Studio</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="od-bg-section">
+                                <div class="od-suggestions-label" data-i18n="outfit_detail.sections.solid">Màu đơn</div>
+                                <div class="od-bg-scroll od-bg-scroll-solid">
+                                    <button class="od-solid-chip od-bg-chip" type="button" data-bg-key="solid-black" style="background:#000000;"></button>
+                                    <button class="od-solid-chip od-bg-chip" type="button" data-bg-key="solid-white" style="background:#ffffff;"></button>
+                                    <button class="od-solid-chip od-bg-chip" type="button" data-bg-key="solid-ink" style="background:#1a1a2e;"></button>
+                                    <button class="od-solid-chip od-bg-chip" type="button" data-bg-key="solid-navy" style="background:#0d1b2a;"></button>
+                                    <button class="od-solid-chip od-bg-chip" type="button" data-bg-key="solid-sand" style="background:#fdf6ec;"></button>
+                                    <button class="od-solid-chip od-bg-chip" type="button" data-bg-key="solid-ash" style="background:#f5f5f5;"></button>
+                                    <button class="od-solid-chip od-bg-chip" type="button" data-bg-key="solid-bark" style="background:#1a0a08;"></button>
+                                    <button class="od-solid-chip od-bg-chip" type="button" data-bg-key="solid-pine" style="background:#0a1a0a;"></button>
+                                    <button class="od-solid-chip od-bg-chip" type="button" data-bg-key="solid-violet" style="background:#2d1b69;"></button>
+                                    <button class="od-solid-chip od-bg-chip" type="button" data-bg-key="solid-red" style="background:#8b0000;"></button>
+                                </div>
+                            </div>
+
+                            <div class="od-bg-section">
+                                <div class="od-suggestions-label" data-i18n="outfit_detail.sections.scene">Bối cảnh</div>
+                                <div class="od-bg-scroll od-bg-scroll-scene">
+                                    <button class="od-scene-card od-bg-chip" type="button" data-bg-key="scene-street">
+                                        <span class="od-scene-thumb" style="background:linear-gradient(160deg,#2a1838,#1a1020);">🌆</span>
+                                        <span class="od-bg-name">Street</span>
+                                    </button>
+                                    <button class="od-scene-card od-bg-chip" type="button" data-bg-key="scene-cafe">
+                                        <span class="od-scene-thumb" style="background:linear-gradient(160deg,#3a2010,#1a0c06);">☕</span>
+                                        <span class="od-bg-name">Café</span>
+                                    </button>
+                                    <button class="od-scene-card od-bg-chip" type="button" data-bg-key="scene-nature">
+                                        <span class="od-scene-thumb" style="background:linear-gradient(160deg,#0a2010,#061008);">🌿</span>
+                                        <span class="od-bg-name">Nature</span>
+                                    </button>
+                                    <button class="od-scene-card od-bg-chip" type="button" data-bg-key="scene-beach">
+                                        <span class="od-scene-thumb" style="background:linear-gradient(160deg,#0a2848,#061428);">🏖️</span>
+                                        <span class="od-bg-name">Beach</span>
+                                    </button>
+                                    <button class="od-scene-card od-bg-chip" type="button" data-bg-key="scene-neon">
+                                        <span class="od-scene-thumb" style="background:linear-gradient(160deg,#0a0020,#100030);">🌃</span>
+                                        <span class="od-bg-name">Neon</span>
+                                    </button>
+                                    <button class="od-scene-card od-bg-chip" type="button" data-bg-key="scene-city">
+                                        <span class="od-scene-thumb" style="background:linear-gradient(160deg,#101828,#080e18);">🏙️</span>
+                                        <span class="od-bg-name">City</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="od-tool-filter" class="od-tool-content od-tool-content-filter">
+                            <div class="od-filter-scroll">
+                                <button class="od-filter-card od-filter-chip active" type="button" data-filter-key="none">
+                                    <span class="od-filter-thumb" style="background:linear-gradient(160deg,#2a1a3e,#111111);">🖼️</span>
+                                    <span class="od-filter-name">Gốc</span>
+                                </button>
+                                <button class="od-filter-card od-filter-chip" type="button" data-filter-key="film">
+                                    <span class="od-filter-thumb" style="background:linear-gradient(160deg,#3a2808,#1a1008);">🖼️</span>
+                                    <span class="od-filter-name">Film</span>
+                                </button>
+                                <button class="od-filter-card od-filter-chip" type="button" data-filter-key="neon">
+                                    <span class="od-filter-thumb" style="background:linear-gradient(160deg,#001040,#000820);">🖼️</span>
+                                    <span class="od-filter-name">Neon</span>
+                                </button>
+                                <button class="od-filter-card od-filter-chip" type="button" data-filter-key="bw">
+                                    <span class="od-filter-thumb" style="background:#404040;">🖼️</span>
+                                    <span class="od-filter-name">B&amp;W</span>
+                                </button>
+                                <button class="od-filter-card od-filter-chip" type="button" data-filter-key="vivid">
+                                    <span class="od-filter-thumb" style="background:linear-gradient(160deg,#3a2050,#1a1028);">🖼️</span>
+                                    <span class="od-filter-name">Vivid</span>
+                                </button>
+                                <button class="od-filter-card od-filter-chip" type="button" data-filter-key="moody">
+                                    <span class="od-filter-thumb" style="background:linear-gradient(160deg,#0a0a14,#060608);">🖼️</span>
+                                    <span class="od-filter-name">Moody</span>
+                                </button>
+                                <button class="od-filter-card od-filter-chip" type="button" data-filter-key="muted">
+                                    <span class="od-filter-thumb" style="background:linear-gradient(160deg,#2a2a3a,#1a1a2a);">🖼️</span>
+                                    <span class="od-filter-name">Muted</span>
+                                </button>
+                            </div>
+
+                            <div class="od-filter-strength-card">
+                                <div class="od-filter-strength-head">
+                                    <span class="od-suggestions-label" data-i18n="outfit_detail.filter_strength">Cường độ filter</span>
+                                    <strong id="od-filter-strength-value" class="od-tune-value">100%</strong>
+                                </div>
+                                <input id="od-filter-strength" class="od-range-input" type="range" min="0" max="100" value="100">
+                            </div>
+                        </div>
+
+                        <div id="od-tool-sticker" class="od-tool-content od-tool-content-sticker">
+                            <div class="od-sticker-grid">
+                                <label class="od-sticker-chip od-upload-label" for="od-sticker-upload">
+                                    <span class="material-symbols-outlined">upload</span>
+                                    <span data-i18n="outfit_detail.upload_sticker">Tải lên</span>
+                                </label>
+                                <input type="file" id="od-sticker-upload" accept="image/png, image/jpeg, image/webp" hidden>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="⭐">⭐</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="💫">💫</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="🔥">🔥</button>
+                                <button class="od-sticker-chip active" type="button" data-sticker-value="✨">✨</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="💎">💎</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="🌸">🌸</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="🦋">🦋</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="👑">👑</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="🎀">🎀</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="💜">💜</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="⚡">⚡</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="🌙">🌙</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="🫧">🫧</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="🌊">🌊</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="🪐">🪐</button>
+                                <button class="od-sticker-chip" type="button" data-sticker-value="❄️">❄️</button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <div class="od-bottom-spacer"></div>
+            </div>
+
+            <div class="od-bottom-actions-v2">
+                <button id="od-download-btn" class="od-action-btn-v2 od-action-download">
+                    <span class="material-symbols-outlined">download</span>
+                    <span data-i18n="download">Tải về</span>
+                </button>
+                <button id="od-share-btn" class="od-action-btn-v2 od-action-share">
+                    <span class="material-symbols-outlined">share</span>
+                    <span data-i18n="share">Chia sẻ</span>
+                </button>
+            </div>
+
+            <div id="od-inline-edit" class="od-inline-edit hidden">
+                <div class="od-inline-edit-card">
+                    <input id="od-inline-text-input" class="od-inline-text-input" type="text" placeholder="Nhập nội dung chữ..." data-i18n-placeholder="outfit_detail.inline_placeholder" maxlength="60">
+                    <div class="od-inline-edit-actions">
+                        <button id="od-inline-cancel-btn" class="od-inline-btn od-inline-btn-secondary" type="button" data-i18n="cancel">Hủy</button>
+                        <button id="od-inline-confirm-btn" class="od-inline-btn od-inline-btn-primary" type="button" data-i18n="outfit_detail.inline_done">Xong</button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- Empty State (Hidden) -->
@@ -848,7 +1472,7 @@
             <button id="close-share-btn" class="icon-btn-plain">
                 <span class="material-symbols-outlined">arrow_back</span>
             </button>
-            <h2 class="share-title">The Lookbook</h2>
+            <h2 class="share-title" data-i18n="lookbook.title">The Lookbook</h2>
             <button class="icon-btn-plain">
                 <span class="material-symbols-outlined">more_horiz</span>
             </button>
@@ -870,7 +1494,7 @@
                 <div id="lookbook-outfit-picker" class="lookbook-outfit-picker hidden">
                     <div class="lookbook-picker-header">
                         <h4 data-i18n="lookbook.pick_outfit">Pick an outfit</h4>
-                        <button class="lookbook-picker-close-btn" onclick="closeOutfitPicker()">
+                        <button class="lookbook-picker-close-btn" id="lookbook-picker-close-btn">
                             <span class="material-symbols-outlined">close</span>
                         </button>
                     </div>
@@ -900,7 +1524,7 @@
 
             <!-- Share to Socials -->
             <div class="share-socials-section">
-                <h3 class="share-section-title" data-i18n="share_label">Share to Socials</h3>
+                <h3 class="share-section-title" data-i18n="lookbook.share_to_socials">Share to Socials</h3>
                 <div class="social-grid">
                     <button class="social-item" data-platform="instagram">
                         <div class="social-icon-circle instagram">
@@ -952,6 +1576,111 @@
         </div>
     </section>
 
+    <!-- Lookbook Editor v2 Section -->
+    <section id="lookbook-editor-v2-section" class="section lookbook-editor-v2-section hidden">
+        <!-- NAV -->
+        <div class="lbe2-nav">
+            <button class="lbe2-icon-btn lbe2-nav-back" id="lbe2-close-btn">
+                <span class="material-symbols-outlined">chevron_left</span> <span data-i18n="back">Trở lại</span>
+            </button>
+            <div class="lbe2-nav-title" data-i18n="lookbook.editor">Editor</div>
+            <button class="lbe2-nav-save" id="lbe2-save-btn" data-i18n="action.save">Lưu</button>
+        </div>
+
+        <!-- CANVAS AREA -->
+        <div class="lbe2-canvas-area">
+            <div class="lbe2-canvas-container" id="lbe2-canvas-container">
+                <div class="lbe2-canvas" id="lbe2-canvas" style="background:var(--color-card)">
+                    <!-- Images and Text Layers go here -->
+                </div>
+            </div>
+            
+            <div class="lbe2-ratio-picker">
+                <button class="lbe2-ratio-btn active" data-ratio="9:16">9:16</button>
+                <button class="lbe2-ratio-btn" data-ratio="3:4">3:4</button>
+                <button class="lbe2-ratio-btn" data-ratio="1:1">1:1</button>
+                <button class="lbe2-ratio-btn" data-ratio="4:3">4:3</button>
+                <button class="lbe2-ratio-btn" data-ratio="16:9">16:9</button>
+            </div>
+            
+            <div class="lbe2-floating-actions">
+                <button class="lbe2-action-btn" id="lbe2-share-btn" title="Share">
+                    <span class="material-symbols-outlined">ios_share</span>
+                </button>
+                <button class="lbe2-action-btn" id="lbe2-download-btn" title="Download">
+                    <span class="material-symbols-outlined">download</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- TOOLBAR -->
+        <div class="lbe2-toolbar">
+            <div class="lbe2-tabs">
+                <button class="lbe2-tab-btn" data-target="lbe2-tab-text">
+                    <span class="material-symbols-outlined">title</span>
+                    <span data-i18n="lookbook.tab_text">Text</span>
+                </button>
+                <button class="lbe2-tab-btn active" data-target="lbe2-tab-bg">
+                    <span class="material-symbols-outlined">wallpaper</span>
+                    <span data-i18n="lookbook.tab_bg">Bối cảnh</span>
+                </button>
+                <button class="lbe2-tab-btn" data-target="lbe2-tab-filter">
+                    <span class="material-symbols-outlined">auto_fix_high</span>
+                    <span data-i18n="lookbook.tab_filter">Bộ lọc</span>
+                </button>
+                <button class="lbe2-tab-btn" data-target="lbe2-tab-sticker">
+                    <span class="material-symbols-outlined">sentiment_satisfied</span>
+                    <span data-i18n="lookbook.tab_sticker">Sticker</span>
+                </button>
+            </div>
+
+            <div class="lbe2-panels">
+                <!-- TEXT PANEL -->
+                <div class="lbe2-panel" id="lbe2-tab-text">
+                    <div id="lbe2-text-default-view">
+                        <button class="lbe2-add-text-btn" id="lbe2-add-text-btn">
+                            <span class="material-symbols-outlined">add</span> <span data-i18n="lookbook.add_text">Thêm chữ</span>
+                        </button>
+                    </div>
+                    <!-- Text Formatting options shown when text is selected -->
+                    <div class="lbe2-text-format hidden" id="lbe2-text-format">
+                        <!-- Injected by JS: font family, size, align, color -->
+                    </div>
+                </div>
+
+                <!-- BG PANEL -->
+                <div class="lbe2-panel active" id="lbe2-tab-bg">
+                    <!-- Bg toggles, colors, gradients -->
+                    <div class="lbe2-bg-controls" id="lbe2-bg-controls">
+                         <!-- Filled by JS -->
+                    </div>
+                </div>
+
+                <!-- FILTER PANEL -->
+                <div class="lbe2-panel" id="lbe2-tab-filter">
+                    <div class="lbe2-filters-container" id="lbe2-filters-container">
+                         <!-- Filled by JS -->
+                    </div>
+                </div>
+
+                <!-- STICKER PANEL -->
+                <div class="lbe2-panel" id="lbe2-tab-sticker">
+                    <div class="lbe2-stickers-grid" id="lbe2-stickers-grid">
+                         <!-- Filled by JS -->
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Inline Text Edit Modal -->
+        <div class="lbe2-text-edit-modal hidden" id="lbe2-text-edit-modal">
+            <div class="lbe2-modal-content">
+                <input type="text" id="lbe2-text-edit-input" class="lbe2-text-edit-input" placeholder="Nhập nội dung...">
+                <button id="lbe2-text-edit-done" class="lbe2-primary-btn" data-i18n="action.save">Xong</button>
+            </div>
+        </div>
+    </section>
+
     <!-- Compare Outfit Section -->
     <section id="compare-outfit-section" class="section compare-outfit-section hidden">
         <!-- Header -->
@@ -960,9 +1689,14 @@
                 <span class="material-symbols-outlined">arrow_back</span>
             </button>
             <h2 data-i18n="compare_outfit">So sánh Outfit</h2>
-            <button id="compare-swap-btn" class="icon-btn-plain" title="Đổi vị trí">
-                <span class="material-symbols-outlined">swap_horiz</span>
-            </button>
+            <div style="display:flex;gap:6px;align-items:center;">
+                <button id="compare-share-btn" class="compare-share-btn" title="Chia sẻ để hỏi ý kiến">
+                    <span class="material-symbols-outlined">share</span>
+                </button>
+                <button id="compare-swap-btn" class="icon-btn-plain" title="Đổi vị trí">
+                    <span class="material-symbols-outlined">swap_horiz</span>
+                </button>
+            </div>
         </div>
 
         <!-- Compare View -->
@@ -972,11 +1706,14 @@
                 <!-- Slot A -->
                 <div class="compare-slot" data-slot="A">
                     <div class="compare-slot-label">A</div>
+                    <button class="compare-slot-remove-btn" data-slot="A" title="Xóa outfit này">
+                        <span class="material-symbols-outlined">close</span>
+                    </button>
                     <div class="compare-slot-image" id="compare-slot-a">
                         <img id="compare-img-a" src="" alt="Outfit A" />
                         <div class="compare-slot-placeholder" id="compare-placeholder-a">
                             <span class="material-symbols-outlined">add_photo_alternate</span>
-                            <span data-i18n="select_outfit">Chọn outfit</span>
+                            <span data-i18n="drag_or_select">Kéo thả hoặc chọn outfit</span>
                         </div>
                     </div>
                     <button class="compare-select-btn" data-slot="A" data-i18n="choose_this">Chọn outfit này
@@ -991,11 +1728,14 @@
                 <!-- Slot B -->
                 <div class="compare-slot" data-slot="B">
                     <div class="compare-slot-label">B</div>
+                    <button class="compare-slot-remove-btn" data-slot="B" title="Xóa outfit này">
+                        <span class="material-symbols-outlined">close</span>
+                    </button>
                     <div class="compare-slot-image" id="compare-slot-b">
                         <img id="compare-img-b" src="" alt="Outfit B" />
                         <div class="compare-slot-placeholder" id="compare-placeholder-b">
                             <span class="material-symbols-outlined">add_photo_alternate</span>
-                            <span data-i18n="select_outfit">Chọn outfit</span>
+                            <span data-i18n="drag_or_select">Kéo thả hoặc chọn outfit</span>
                         </div>
                     </div>
                     <button class="compare-select-btn" data-slot="B" data-i18n="choose_this">Chọn outfit này
@@ -1003,20 +1743,19 @@
                 </div>
             </div>
 
-            <!-- Overlay Slider -->
-            <div class="compare-slider-section">
-                <label class="compare-slider-label">
-                    <span class="material-symbols-outlined" style="font-size: 16px;">tune</span>
-                    <span data-i18n="compare_slider">Trượt để so sánh</span>
-                </label>
-                <input type="range" id="compare-slider" class="compare-slider" min="0" max="100" value="50" />
-            </div>
-
-            <!-- Available Results to Compare -->
+            <!-- Available Results to Compare — Carousel Paging -->
             <div class="compare-results-picker">
-                <h4 data-i18n="pick_outfit_to_compare">Chọn outfit để so sánh</h4>
-                <div id="compare-results-grid" class="compare-results-grid">
-                    <!-- Injected by JS -->
+                <h4>
+                    <span class="material-symbols-outlined">style</span>
+                    <span data-i18n="pick_outfit_to_compare">Chọn outfit để so sánh</span>
+                </h4>
+                <div class="compare-carousel-container">
+                    <div id="compare-results-grid" class="compare-carousel-track compare-results-grid">
+                        <!-- Injected by JS -->
+                    </div>
+                    <div id="compare-carousel-dots" class="compare-carousel-dots">
+                        <!-- Dots injected by JS -->
+                    </div>
                 </div>
             </div>
         </div>
@@ -1485,14 +2224,19 @@
     <script src="../lib/locales/fr.js"></script>
     <script src="../lib/i18n.js"></script>
     <script src="image_cache_db.js"></script>
+
     <script src="gallery_helpers.js"></script>
 
     <!-- === MODULES: Phải load theo thứ tự dependencies === -->
     <!-- 0. Confirm Dialog - phụ thuộc: DOM body (no dependencies) -->
     <script src="modules/confirm_dialog.js"></script>
+    <!-- 0b. Image Crop Modal - phụ thuộc: DOM body, t() -->
+    <script src="modules/image_crop_modal.js"></script>
     <!-- 1. State & Config - phụ thuộc: window.i18n -->
     <script src="modules/state_and_config.js"></script>
-    <!-- 2. Auth & Profile - phụ thuộc: state, elements -->
+    <!-- 1b. Overlay Helpers - phụ thuộc: state, elements, t() -->
+    <script src="modules/overlay_helpers.js"></script>
+    <!-- 2. Auth & Profile - phụ thuộc: state, elements, overlay_helpers -->
     <script src="modules/manage_auth_and_profile.js"></script>
     <!-- 3. Gems & Language Panel - phụ thuộc: state, t(), hideProfileMenu() -->
     <script src="modules/manage_gems_and_language_panel.js"></script>
@@ -1502,10 +2246,13 @@
     <script src="modules/manage_user_models.js"></script>
     <!-- 5. Clothing Items Selection - phụ thuộc: state, t(), updateUI() -->
     <script src="modules/manage_selected_clothing_items.js"></script>
+    <script src="modules/manage_outfit_slots.js"></script>
     <!-- 6. Gallery & Results Render - phụ thuộc: state, t(), getTimeAgo() -->
     <script src="modules/render_gallery_and_results.js"></script>
     <!-- 7. Result Actions - phụ thuộc: state, addUserModel(), updateGalleryUI() -->
+    <script src="modules/share_result_modal.js"></script>
     <script src="modules/handle_result_actions.js"></script>
+    <script src="modules/outfit_history.js"></script>
     <!-- 7b. Compare Outfit - phụ thuộc: state, handle_result_actions -->
     <script src="modules/compare_outfit_side_by_side.js"></script>
     <!-- 7c. Image Quality Validation - phụ thuộc: state, showToast(), t() -->
@@ -1521,15 +2268,25 @@
 
     <!-- 11b. Share Lookbook - phụ thuộc: state, showToast(), lookbook DOM -->
     <script src="modules/manage_share_lookbook.js"></script>
+    <script src="modules/manage_lookbook_editor_v2.js"></script>
 
     <!-- 11c. Help Page - phụ thuộc: DOM elements #help-section, hideProfileMenu(), showToast() -->
     <script src="modules/manage_help_page.js"></script>
 
-    <!-- 11d. All Outfits Page - phụ thuộc: state, showToast(), renderCreatedOutfitsList(), openCompareView(), openShareLookbook() -->
+    <!-- 11d. Outfit Detail Panel - phụ thuộc: state, showToast(), deleteOutfit() -->
+    <script src="modules/manage_outfit_detail.js"></script>
+
+    <!-- 11e. All Outfits Page - phụ thuộc: state, showToast(), renderCreatedOutfitsList(), openCompareView(), openShareLookbook() -->
     <script src="modules/manage_all_outfits_page.js"></script>
 
     <!-- 12. Add Wardrobe Modal - phụ thuộc: state, showToast(), renderWardrobeGrid() -->
     <script src="modules/handle_add_wardrobe_modal.js"></script>
+
+    <!-- 12b. Upload Clothing Modal - phụ thuộc: state, showToast(), renderWardrobeGrid(), loadRecentClothing() -->
+    <script src="modules/handle_upload_clothing_modal.js"></script>
+
+    <!-- 13. Message Listener - phụ thuộc: tất cả modules trên -->
+    <script src="modules/message_listener.js"></script>
 
     <!-- ORCHESTRATOR: Khởi tạo tất cả modules -->
     <script src="sidebar.js"></script>

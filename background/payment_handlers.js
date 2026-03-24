@@ -1,9 +1,9 @@
 /**
  * File: payment_handlers.js
- * Purpose: Xử lý trạng thái thanh toán và số dư Gems
+ * Purpose: Xử lý trạng thái thanh toán, số dư Gems và danh sách gói gems
  * Layer: Application / Feature
  * * Data Contract:
- * - Exports: handleCheckPaymentStatus, handleGetGemsBalance
+ * - Exports: handleCheckPaymentStatus, handleGetGemsBalance, handleGetGemPackages
  */
 
 import { isGuestMode } from './auth_handlers.js';
@@ -60,5 +60,36 @@ export async function handleCheckPaymentStatus() {
     } catch (error) {
         console.error('[Fitly] Check payment status error:', error);
         return { success: false, error: error.message };
+    }
+}
+
+/**
+ * Fetch active gem packages từ database
+ * Dùng anon key vì RLS policy cho phép public SELECT trên is_active=true
+ * @returns {{ success: boolean, packages?: Array, error?: string }}
+ */
+export async function handleGetGemPackages() {
+    try {
+        const response = await fetch(
+            `${SUPABASE_URL}/rest/v1/gem_packages?is_active=eq.true&gateway_provider=eq.polar&order=gems.asc`,
+            {
+                headers: {
+                    'apikey': SUPABASE_AUTH_KEY,
+                    'Content-Type': 'application/json',
+                }
+            }
+        );
+
+        if (!response.ok) {
+            console.error('[handleGetGemPackages] HTTP error:', response.status);
+            return { success: false, packages: [], error: `HTTP ${response.status}` };
+        }
+
+        const packages = await response.json();
+        console.log('[handleGetGemPackages] Found', packages.length, 'packages');
+        return { success: true, packages };
+    } catch (error) {
+        console.error('[handleGetGemPackages] Exception:', error);
+        return { success: false, packages: [], error: error.message };
     }
 }

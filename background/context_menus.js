@@ -14,42 +14,52 @@ export function createContextMenus() {
         // Parent menu - xuất hiện khi right-click vào ảnh, link, video, hoặc bất kỳ đâu trên trang
         chrome.contextMenus.create({
             id: 'fitly-parent',
-            title: '👗 Fitly Virtual Try-On',
+            title: 'Fitly Virtual Try-On',
             contexts: ['image', 'link', 'video', 'page']
         });
 
         chrome.contextMenus.create({
             id: 'fitly-try-on',
             parentId: 'fitly-parent',
-            title: '✨ Thử đồ này với Fitly',
+            title: 'Thử đồ này với Fitly',
             contexts: ['image', 'link', 'video', 'page']
         });
 
         chrome.contextMenus.create({
             id: 'fitly-add-wardrobe',
             parentId: 'fitly-parent',
-            title: '🗂️ Thêm vào tủ đồ',
+            title: 'Thêm vào tủ đồ',
+            contexts: ['image', 'link', 'video', 'page']
+        });
+
+        chrome.contextMenus.create({
+            id: 'fitly-region-capture',
+            parentId: 'fitly-parent',
+            title: 'Chọn vùng ảnh',
             contexts: ['image', 'link', 'video', 'page']
         });
     });
 }
 
-export async function handleContextTryonImage(data, tab) {
+export async function handleContextTryonImage(data, tab, skipOpen = false) {
     if (!tab) return { success: false, error: 'No tab context' };
 
-    // STEP 1: Mở sidePanel NGAY LẬP TỨC — phải gọi trước mọi async operation
-    // để giữ user gesture context (Chrome yêu cầu user gesture cho sidePanel.open)
-    let sidebarOpened = false;
-    try {
-        await chrome.sidePanel.open({ windowId: tab.windowId });
-        sidebarOpened = true;
-    } catch (e) {
-        console.warn('[Fitly] sidePanel.open with windowId failed:', e.message);
+    // STEP 1: Mở sidePanel — bỏ qua nếu đã mở inline từ service_worker.js
+    // Khi gọi từ hover button, service_worker.js đã gọi sidePanel.open() inline
+    // để giữ user gesture context (SW module loading có thể làm hết hạn gesture).
+    let sidebarOpened = skipOpen;
+    if (!skipOpen) {
         try {
-            await chrome.sidePanel.open({ tabId: tab.id });
+            await chrome.sidePanel.open({ windowId: tab.windowId });
             sidebarOpened = true;
-        } catch (e2) {
-            console.warn('[Fitly] sidePanel.open with tabId failed:', e2.message);
+        } catch (e) {
+            console.warn('[Fitly] sidePanel.open with windowId failed:', e.message);
+            try {
+                await chrome.sidePanel.open({ tabId: tab.id });
+                sidebarOpened = true;
+            } catch (e2) {
+                console.warn('[Fitly] sidePanel.open with tabId failed:', e2.message);
+            }
         }
     }
 
@@ -66,18 +76,39 @@ export async function handleContextTryonImage(data, tab) {
 
     // STEP 2: Lưu pending image vào session storage (sidebar sẽ đọc khi init)
     try {
+        const pendingImage = data.previewDataUrl || data.srcUrl;
+        const originalUrl = data.originalUrl || data.srcUrl;
+        console.log('[Fitly][DEBUG-CTX-HANDLER] handleContextTryonImage called');
+        console.log('[Fitly][DEBUG-CTX-HANDLER] pendingImage:', pendingImage?.substring(0, 100) || 'NULL');
+        console.log('[Fitly][DEBUG-CTX-HANDLER] originalUrl:', originalUrl?.substring(0, 100) || 'NULL');
+        console.log('[Fitly][DEBUG-CTX-HANDLER] pageUrl:', data.pageUrl?.substring(0, 80) || 'NULL');
         await chrome.storage.session.set({
-            pending_clothing_image: data.srcUrl,
+            pending_clothing_image: pendingImage,
+            pending_original_url: originalUrl,
             pending_source_url: data.pageUrl
         });
+        console.log('[Fitly][DEBUG-CTX-HANDLER] ✅ Session storage set successfully');
     } catch (e) {
-        console.warn('[Fitly] Error setting session storage:', e);
+        console.warn('[Fitly][DEBUG-CTX-HANDLER] ❌ Error setting session storage:', e);
     }
 
     // STEP 3: Gửi message đến tab content script (nếu đang lắng nghe)
+    const captureImage = data.previewDataUrl || data.srcUrl;
+    const originalUrl = data.originalUrl || data.srcUrl;
     chrome.tabs.sendMessage(tab.id, {
         type: 'CAPTURE_IMAGE',
-        imageUrl: data.srcUrl,
+        imageUrl: captureImage,
+        originalUrl: originalUrl,
+        sourceUrl: data.pageUrl
+    }).catch(() => { });
+
+    // STEP 3b: Gửi CAPTURE_IMAGE qua chrome.runtime.sendMessage — đến sidebar trực tiếp
+    // Sidebar dùng chrome.runtime.onMessage, KHÔNG nhận chrome.tabs.sendMessage.
+    // Đảm bảo sidebar nhận ảnh ngay khi listener đã sẵn sàng.
+    chrome.runtime.sendMessage({
+        type: 'CAPTURE_IMAGE',
+        imageUrl: captureImage,
+        originalUrl: originalUrl,
         sourceUrl: data.pageUrl
     }).catch(() => { });
 
@@ -90,30 +121,37 @@ export async function handleContextTryonImage(data, tab) {
         }).catch(() => { });
     };
 
-    // Retry: 800ms, 2000ms, 4000ms — cover sidebar init 1-4 giây
-    setTimeout(sendPendingClothing, 800);
-    setTimeout(sendPendingClothing, 2000);
-    setTimeout(sendPendingClothing, 4000);
+    // Retry: 500ms/1.5s/3s/6s/10s — cover sidebar init 0.5-10 giây
+    // - 500ms: sidebar đã load nhanh (cached, auth remember)
+    // - 1.5s/3s: sidebar init bình thường
+    // - 6s/10s: sidebar auth check timeout (5s) + data loads
+    setTimeout(sendPendingClothing, 500);
+    setTimeout(sendPendingClothing, 1500);
+    setTimeout(sendPendingClothing, 3000);
+    setTimeout(sendPendingClothing, 6000);
+    setTimeout(sendPendingClothing, 10000);
 
     return { success: true };
 }
 
-export async function handleContextAddWardrobe(data, tab) {
+export async function handleContextAddWardrobe(data, tab, skipOpen = false) {
     if (!tab) return { success: false, error: 'No tab context' };
 
     try {
-        // STEP 1: Mở sidebar NGAY LẬP TỨC — giữ user gesture context
-        let sidebarOpened = false;
-        try {
-            await chrome.sidePanel.open({ windowId: tab.windowId });
-            sidebarOpened = true;
-        } catch (e) {
-            console.warn('[Fitly] sidePanel.open with windowId failed:', e.message);
+        // STEP 1: Mở sidebar — bỏ qua nếu đã mở inline từ service_worker.js
+        let sidebarOpened = skipOpen;
+        if (!skipOpen) {
             try {
-                await chrome.sidePanel.open({ tabId: tab.id });
+                await chrome.sidePanel.open({ windowId: tab.windowId });
                 sidebarOpened = true;
-            } catch (e2) {
-                console.warn('[Fitly] sidePanel.open with tabId failed:', e2.message);
+            } catch (e) {
+                console.warn('[Fitly] sidePanel.open with windowId failed:', e.message);
+                try {
+                    await chrome.sidePanel.open({ tabId: tab.id });
+                    sidebarOpened = true;
+                } catch (e2) {
+                    console.warn('[Fitly] sidePanel.open with tabId failed:', e2.message);
+                }
             }
         }
 
@@ -167,10 +205,12 @@ export async function handleContextAddWardrobe(data, tab) {
             }).catch(() => { });
         };
 
-        // Retry: 800ms, 2000ms, 4000ms — cover sidebar init 1-4 giây
-        setTimeout(sendWardrobeModal, 800);
-        setTimeout(sendWardrobeModal, 2000);
-        setTimeout(sendWardrobeModal, 4000);
+        // Retry: 500ms/1.5s/3s/6s/10s — cover sidebar init 0.5-10 giây
+        setTimeout(sendWardrobeModal, 500);
+        setTimeout(sendWardrobeModal, 1500);
+        setTimeout(sendWardrobeModal, 3000);
+        setTimeout(sendWardrobeModal, 6000);
+        setTimeout(sendWardrobeModal, 10000);
 
         return { success: true };
     } catch (error) {
@@ -184,4 +224,3 @@ export async function handleContextAddWardrobe(data, tab) {
         return { success: false, error: String(error) };
     }
 }
-

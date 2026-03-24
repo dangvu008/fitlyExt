@@ -336,7 +336,12 @@
         <div class="header">
             <div class="header-left">
                 <div class="logo-icon">
-                    <span class="material-symbols-outlined">checkroom</span>
+                    <svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" style="width:20px;height:20px;">
+                        <rect x="118" y="128" width="58" height="270" rx="10" fill="white"/>
+                        <rect x="118" y="128" width="180" height="56" rx="10" fill="white"/>
+                        <rect x="118" y="238" width="140" height="50" rx="10" fill="white"/>
+                        <path d="M295 145C295 145 320 148 340 145L380 230L355 230L345 215L345 380C345 390 337 398 327 398L263 398C253 398 245 390 245 380L245 215L235 230L210 230L250 145C262 148 283 148 295 145Z" fill="white" opacity="0.9"/>
+                    </svg>
                 </div>
                 <span class="header-title" id="result-name">Kết quả thử đồ</span>
             </div>
@@ -507,24 +512,162 @@
             }
         });
 
-        // Share
-        document.getElementById('share-btn').addEventListener('click', async () => {
-            try {
-                if (navigator.share) {
-                    await navigator.share({
-                        title: 'Fitly - Virtual Try-on',
-                        text: 'Xem bộ trang phục này nhé! 👕',
-                        url: sourceUrl || window.location.href
-                    });
-                } else {
-                    await navigator.clipboard.writeText(sourceUrl || window.location.href);
+        // Share — Custom social modal (thay thế navigator.share)
+        document.getElementById('share-btn').addEventListener('click', () => {
+            const url = getCurrentImageUrl();
+            if (!url) return showToast('Không có ảnh', 'error');
+
+            const shareUrl = sourceUrl || url;
+            const encodedUrl = encodeURIComponent(shareUrl);
+            const shareText = 'Xem bộ trang phục này nhé! 👕';
+            const encodedText = encodeURIComponent(shareText);
+            const encodedTitle = encodeURIComponent(name);
+
+            // Create modal overlay
+            const overlay = document.createElement('div');
+            overlay.id = 'popup-share-overlay';
+            overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.45);backdrop-filter:blur(4px);display:flex;align-items:flex-end;justify-content:center;opacity:0;transition:opacity 0.2s ease;';
+            overlay.innerHTML = `
+                <div style="background:var(--color-surface,#fff);border-radius:20px 20px 0 0;width:100%;max-width:420px;padding:20px 20px 28px;transform:translateY(100%);transition:transform 0.3s cubic-bezier(0.16,1,0.3,1);box-shadow:0 -4px 24px rgba(0,0,0,0.12);" id="popup-share-modal">
+                    <div style="display:flex;align-items:center;justify-content:center;position:relative;margin-bottom:16px;">
+                        <span style="font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;">
+                            <span class="material-symbols-outlined" style="font-size:20px;">share</span>
+                            Chia sẻ outfit
+                        </span>
+                        <button id="popup-share-close" style="position:absolute;right:0;top:50%;transform:translateY(-50%);width:32px;height:32px;border:none;background:var(--color-background-secondary,#f5f0eb);border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--color-foreground-secondary,#8d8d8d);">
+                            <span class="material-symbols-outlined" style="font-size:18px;">close</span>
+                        </button>
+                    </div>
+                    <div style="font-size:13px;color:var(--color-foreground-secondary,#8d8d8d);margin-bottom:10px;font-weight:500;">Chia sẻ qua mạng xã hội</div>
+                    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:16px;">
+                        <button data-platform="facebook" style="display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px;border-radius:14px;border:none;cursor:pointer;color:#fff;font-size:10px;font-weight:600;background:#1877F2;">
+                            <span class="material-symbols-outlined" style="font-size:22px;">public</span>
+                            <span>Facebook</span>
+                        </button>
+                        <button data-platform="twitter" style="display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px;border-radius:14px;border:none;cursor:pointer;color:#fff;font-size:10px;font-weight:600;background:#1DA1F2;">
+                            <span class="material-symbols-outlined" style="font-size:22px;">tag</span>
+                            <span>Twitter</span>
+                        </button>
+                        <button data-platform="messenger" style="display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px;border-radius:14px;border:none;cursor:pointer;color:#fff;font-size:10px;font-weight:600;background:linear-gradient(135deg,#00C6FF,#0078FF);">
+                            <span class="material-symbols-outlined" style="font-size:22px;">chat_bubble</span>
+                            <span>Messenger</span>
+                        </button>
+                        <button data-platform="zalo" style="display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px;border-radius:14px;border:none;cursor:pointer;color:#fff;font-size:10px;font-weight:600;background:#0068FF;">
+                            <span class="material-symbols-outlined" style="font-size:22px;">forum</span>
+                            <span>Zalo</span>
+                        </button>
+                        <button data-platform="email" style="display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px;border-radius:14px;border:none;cursor:pointer;color:var(--color-foreground,#4a4a4a);font-size:10px;font-weight:600;background:var(--color-background-secondary,#f5f0eb);">
+                            <span class="material-symbols-outlined" style="font-size:22px;">mail</span>
+                            <span>Email</span>
+                        </button>
+                    </div>
+                    <div style="font-size:13px;color:var(--color-foreground-secondary,#8d8d8d);margin-bottom:8px;font-weight:500;">Hoặc sao chép link</div>
+                    <div style="display:flex;gap:8px;margin-bottom:16px;">
+                        <input value="${shareUrl}" readonly style="flex:1;padding:10px 12px;font-size:12px;border:1px solid var(--color-border-dark,#e7e5e4);border-radius:10px;background:var(--color-background-secondary,#f5f0eb);color:var(--color-foreground,#4a4a4a);outline:none;min-width:0;text-overflow:ellipsis;" />
+                        <button id="popup-copy-btn" style="width:40px;height:40px;flex-shrink:0;border:1px solid var(--color-border-dark,#e7e5e4);border-radius:10px;background:var(--color-surface,#fff);cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--color-foreground-secondary,#8d8d8d);">
+                            <span class="material-symbols-outlined" style="font-size:18px;">content_copy</span>
+                        </button>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                        <button id="popup-dl-btn" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:12px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;border:1px solid var(--color-border-dark,#e7e5e4);background:var(--color-surface,#fff);color:var(--color-foreground,#4a4a4a);">
+                            <span class="material-symbols-outlined" style="font-size:18px;">download</span> Tải ảnh
+                        </button>
+                        <button id="popup-native-btn" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:12px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;border:none;background:var(--color-primary-dark,#8d6e63);color:#fff;">
+                            <span class="material-symbols-outlined" style="font-size:18px;">share</span> Chia sẻ khác
+                        </button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(overlay);
+
+            // Animate in
+            requestAnimationFrame(() => {
+                overlay.style.opacity = '1';
+                document.getElementById('popup-share-modal').style.transform = 'translateY(0)';
+            });
+
+            // Close function
+            const closeModal = () => {
+                overlay.style.opacity = '0';
+                document.getElementById('popup-share-modal').style.transform = 'translateY(100%)';
+                setTimeout(() => overlay.remove(), 300);
+            };
+
+            overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+            document.getElementById('popup-share-close').addEventListener('click', closeModal);
+
+            // Social buttons
+            const socialUrls = {
+                facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}&quote=${encodedText}`,
+                twitter: `https://twitter.com/intent/tweet?url=${encodedUrl}&text=${encodedText}`,
+                messenger: `https://www.facebook.com/dialog/send?link=${encodedUrl}&app_id=291494419107518&redirect_uri=${encodedUrl}`,
+                zalo: `https://zalo.me/share?url=${encodedUrl}`,
+                email: null,
+            };
+
+            overlay.querySelectorAll('[data-platform]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const p = btn.dataset.platform;
+                    if (p === 'email') {
+                        window.location.href = `mailto:?subject=${encodedTitle}&body=${encodedText}%0A${encodedUrl}`;
+                    } else if (socialUrls[p]) {
+                        window.open(socialUrls[p], '_blank', 'width=600,height=500');
+                    }
+                    closeModal();
+                });
+            });
+
+            // Copy link
+            document.getElementById('popup-copy-btn').addEventListener('click', async () => {
+                try {
+                    await navigator.clipboard.writeText(shareUrl);
+                    const btn = document.getElementById('popup-copy-btn');
+                    btn.innerHTML = '<span class="material-symbols-outlined" style="font-size:18px;">check</span>';
+                    btn.style.background = 'var(--color-primary-dark,#8d6e63)';
+                    btn.style.borderColor = 'var(--color-primary-dark,#8d6e63)';
+                    btn.style.color = '#fff';
                     showToast('Đã sao chép link!');
+                    setTimeout(() => {
+                        if (btn) {
+                            btn.innerHTML = '<span class="material-symbols-outlined" style="font-size:18px;">content_copy</span>';
+                            btn.style.background = '';
+                            btn.style.borderColor = '';
+                            btn.style.color = '';
+                        }
+                    }, 2000);
+                } catch { showToast('Không thể sao chép', 'error'); }
+            });
+
+            // Download
+            document.getElementById('popup-dl-btn').addEventListener('click', async () => {
+                try {
+                    const response = await fetch(url);
+                    const blob = await response.blob();
+                    const blobUrl = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = blobUrl;
+                    link.download = `fitly-${Date.now()}.png`;
+                    link.click();
+                    URL.revokeObjectURL(blobUrl);
+                    showToast('Đã tải ảnh!');
+                } catch { showToast('Không thể tải', 'error'); }
+                closeModal();
+            });
+
+            // Native share fallback
+            document.getElementById('popup-native-btn').addEventListener('click', async () => {
+                if (navigator.share) {
+                    try {
+                        await navigator.share({ title: name, text: shareText, url: shareUrl });
+                    } catch { /* cancelled */ }
+                } else {
+                    try {
+                        await navigator.clipboard.writeText(shareUrl);
+                        showToast('Đã sao chép link!');
+                    } catch { /* ignore */ }
                 }
-            } catch (e) {
-                if (e.name !== 'AbortError') {
-                    showToast('Không thể chia sẻ', 'error');
-                }
-            }
+                closeModal();
+            });
         });
 
         // Visit product

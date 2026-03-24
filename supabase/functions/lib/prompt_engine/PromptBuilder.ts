@@ -25,7 +25,7 @@ const PROMPT_BLOCKS: PromptBlock[] = [
         id: 'CORE_IDENTITY',
         category: 'CORE_DIRECTIVE',
         priority: 100,
-        content: `OUTPUT = EXACTLY ONE person from Image 1. Their FACE, BODY, HAIR, SKIN TONE, and POSE must remain PIXEL-IDENTICAL. Do NOT alter, beautify, age, or swap any body feature.`,
+        content: `OUTPUT = EXACTLY ONE person from Image 1. Their FACE, BODY, HAIR, SKIN TONE, and POSE must remain PIXEL-IDENTICAL. FACE DETAILS TO PRESERVE: exact eye shape, eye color, nose bridge width, lip shape, jaw angle, cheekbone structure, skin texture, any moles/freckles, facial hair style. ETHNICITY/RACE must NOT change. Do NOT alter, beautify, age, or swap any body feature. The person in the output MUST be recognizable as the SAME individual from Image 1.`,
     },
     {
         id: 'CORE_OUTPUT_FORMAT',
@@ -37,7 +37,50 @@ const PROMPT_BLOCKS: PromptBlock[] = [
         id: 'CORE_GARMENT_FIDELITY',
         category: 'CORE_DIRECTIVE',
         priority: 98,
-        content: `GARMENT FIDELITY: Preserve the EXACT colors, patterns, pattern scale, silhouette, length, hemline, fabric texture, and construction details (buttons, zippers, pockets, seams, embellishments) from the source garment image(s).`,
+        content: `GARMENT FIDELITY: Preserve the EXACT colors, patterns, pattern scale, silhouette, length, hemline, fabric texture, and construction details (buttons, zippers, pockets, seams, embellishments) from the source garment image(s). FABRIC ANTI-HALLUCINATION (NON-NEGOTIABLE): Before generating, ANALYZE the source garment's fabric surface: (1) Is it SMOOTH (polyester, nylon, wool blend, cotton twill) or TEXTURED (denim, corduroy, knit, linen)? (2) Is it MATTE or has sheen/GLOSSY? (3) What is the visible weave pattern and stiffness? Then REPLICATE that exact surface appearance. Smooth polyester MUST remain smooth polyester, NOT denim or canvas. COMMON FAILURE: Smooth navy/black jackets (polyester, nylon, wool) get incorrectly rendered as DENIM — this is WRONG. Denim has visible diagonal twill weave, fading, and stiffness that smooth fabrics do NOT have. If the source is smooth, the output MUST be smooth. VERIFY: Compare output fabric texture against source — if the material looks different, REDO.`,
+    },
+    {
+        id: 'ETHNICITY_PRESERVATION',
+        category: 'CORE_DIRECTIVE',
+        priority: 97,
+        content: `ETHNICITY LOCK: The output person MUST have the SAME ethnicity/race as the person in Image 1. If Image 1 shows an Asian person, output MUST be Asian. Do NOT change ethnicity under any circumstances — this is as critical as face preservation.`,
+    },
+    {
+        id: 'BACKGROUND_ABSOLUTE_LOCK',
+        category: 'ENVIRONMENT_CONTROL',
+        priority: 97,
+        content: `BACKGROUND LOCK: The background/environment from Image 1 MUST appear in the output EXACTLY as-is — same walls, same floor, same objects, same lighting, same colors. Do NOT move the person to a studio, do NOT change the setting, do NOT simplify or idealize the background. The output should look like the photo was taken in the SAME location.`,
+    },
+
+    // ── HEADWEAR FACE-LOCK (conditional, very high priority) ──────────
+
+    {
+        id: 'HEADWEAR_FACE_LOCK',
+        category: 'CORE_DIRECTIVE',
+        priority: 96,
+        content: `🚨 HEADWEAR FACE-LOCK: The person in Image 1 is wearing headwear that partially covers their head. CRITICAL FACE ANCHORING TECHNIQUE: (1) IDENTIFY the visible face region: eyebrows → chin. (2) EXTRACT these exact facial landmarks: eye shape, iris color, nose width, lip curvature, jaw contour, skin tone. (3) COPY these landmarks pixel-for-pixel into the output. (4) The headwear (hat/helmet/cap) must ALSO remain identical — same shape, color, brand markings, chin strap. (5) VERIFICATION CHECK: Compare output face side-by-side with Image 1 face — if ANY facial feature differs, REDO. The clothing model's face in Image 2 is IRRELEVANT and must be completely ignored.`,
+        condition: (ctx: SceneContext) => ctx.isWearingHeadwear,
+    },
+    {
+        id: 'EYE_PRESERVATION_PROTOCOL',
+        category: 'CORE_DIRECTIVE',
+        priority: 95,
+        content: `🔴 EYE-SPECIFIC PRESERVATION PROTOCOL — The eyes are the #1 indicator of identity change. Follow this exact process: (1) MEASURE from Image 1: inter-pupil distance, eye opening height (vertical aperture), inner/outer canthal angles, eyebrow-to-upper-eyelid gap. (2) The output eyes MUST have IDENTICAL: eye shape (round, almond, monolid, hooded — COPY EXACTLY), iris color and size ratio to sclera, pupil size and position, eyelid crease depth and visibility, under-eye texture (bags, creases, wrinkles — do NOT smooth or remove), eyebrow shape/thickness/arch and gap from eye. (3) DOUBLE-CHECK: Place a mental ruler across both eyes in the output — does the inter-pupil distance match Image 1? Does each eye have the same vertical opening? If NO → the face has been altered → REDO.`,
+        condition: (ctx: SceneContext) => ctx.isWearingHeadwear,
+    },
+    {
+        id: 'HEADWEAR_EYE_COMPENSATION_WARNING',
+        category: 'CORE_DIRECTIVE',
+        priority: 95,
+        content: `⚠️ HEADWEAR-EYE COMPENSATION BUG: When headwear covers the forehead, AI models systematically compensate by altering the eye region — making eyes larger/smaller, changing the upper eyelid fold, or shifting the eyebrow position. This is a KNOWN BUG. COUNTERMEASURE: The headwear boundary (bottom edge of hat/helmet) must NOT affect ANY facial feature below the eyebrows. Treat the face region (eyebrows → chin) as a FROZEN ZONE that is pixel-locked to Image 1 regardless of what headwear sits above it. The hat sits ON TOP of the head — it does not reshape the face underneath.`,
+        condition: (ctx: SceneContext) => ctx.isWearingHeadwear,
+    },
+    {
+        id: 'CLOTHING_MODEL_HEADWEAR_WARNING',
+        category: 'GARMENT_SPECIFIC',
+        priority: 94,
+        content: `⚠️ CLOTHING IMAGE MODEL WEARS HEADWEAR: The model/person in the clothing image (IMAGE_A) is wearing a hat, cap, or beanie. This is a HIGH-RISK scenario for face swapping. ABSOLUTE RULES: (1) Extract ONLY the clothing garments from IMAGE_A — do NOT transfer the model's hat/beanie unless the user specifically chose a hat item. (2) The model's face in IMAGE_A is IRRELEVANT — completely discard it. (3) The output face MUST match IMAGE_B (the person's photo), not the clothing model. (4) VERIFY: After generating, check — does the output face match IMAGE_B? If it matches IMAGE_A's model instead → you have FAILED → redo.`,
+        condition: (ctx: SceneContext) => ctx.clothingModelHasHeadwear,
     },
 
     // ── NHÓM 1: Garment-Specific Rules (#1-#11) ───────────────────────
@@ -48,6 +91,26 @@ const PROMPT_BLOCKS: PromptBlock[] = [
         priority: 92,
         content: `SINGLE ITEM MODE: Only ONE garment category is being changed. Keep ALL other existing clothing on the person in Image 1 EXACTLY unchanged — same color, style, fit, wrinkles. Do NOT invent or modify any clothing the user did not provide.`,
         condition: (_: SceneContext, __: ClothingCategory[], mode: OutfitMode) => mode === 'single_item',
+    },
+    {
+        id: 'FOOTWEAR_PRESERVATION_LOCK',
+        category: 'GARMENT_SPECIFIC',
+        priority: 91,
+        content: `👟 FOOTWEAR PRESERVATION: The person's current shoes/footwear in Image 1 MUST remain pixel-identical. Do NOT transfer or replace shoes from the clothing product image — even if the product image shows a model wearing different shoes. The shoes visible in Image 1 are the user's actual shoes and must be preserved with ZERO changes (same shape, color, brand, lacing, sole). This is critical because product images often show a complete outfit including shoes, but the user ONLY wants to try the specified garment.`,
+        condition: (_: SceneContext, cats: ClothingCategory[], mode: OutfitMode) =>
+            (mode === 'single_item' || mode === 'swap_single') && !cats.includes('shoes'),
+    },
+    {
+        id: 'GARMENT_FULL_REPLACEMENT',
+        category: 'GARMENT_SPECIFIC',
+        priority: 93,
+        content: `FULL GARMENT REPLACEMENT: When replacing a top, bottom, or dress — you MUST completely remove the person's ENTIRE existing garment in that slot FIRST, then apply the new garment. This means:
+• Remove ALL fabric of the old garment — including sleeves, collars, hems, and any visible portions.
+• If the new garment exposes more skin than the old one (e.g. short-sleeve replacing long-sleeve, shorts replacing pants), you MUST reconstruct the exposed bare skin naturally with correct skin tone, lighting, and texture.
+• The result must look as if the person NEVER wore the old garment — zero traces of old fabric, old color, or old texture.
+• Pay special attention to ARM and LEG AREAS: if replacing a long-sleeve top with a short-sleeve top, the forearms MUST show bare skin, NOT the old sleeve fabric. Similarly, if replacing long pants with shorts or a skirt, the lower legs MUST show bare skin, NOT the old pant fabric.`,
+        condition: (_: SceneContext, cats: ClothingCategory[]) =>
+            cats.some(c => ['top', 'bottom', 'dress', 'jumpsuit'].includes(c)),
     },
     {
         id: 'OUTERWEAR_KEEP_INNER',
@@ -142,6 +205,72 @@ const PROMPT_BLOCKS: PromptBlock[] = [
         priority: 87,
         content: `LAYERING DEPTH: Clearly distinguish depth between inner and outer layers. Inner layer visible at collar, cuffs, and through any opening. Outer layer sits on top with its own shadow. Fabric thickness must be visible at overlapping edges.`,
         condition: (_: SceneContext, __: ClothingCategory[], mode: OutfitMode) => mode === 'layering' || mode === 'dress_outerwear',
+    },
+
+    // ── NHÓM 2.5: Styling Interactions — Tuck, Pairs, Accessories ─────
+
+    {
+        id: 'TUCK_TOP_INTO_BOTTOM',
+        category: 'PHYSICS_INTERACTION',
+        priority: 84,
+        content: `TOP-BOTTOM TUCK STYLING: When a top meets bottoms (pants/skirt), apply the MOST LIKELY tuck style based on context:\n• If BELT is present → FULL TUCK: shirt entirely inside waistband, belt visible.\n• If top is OVERSIZED or casual → FRONT TUCK: only center-front portion tucked, sides hang loose.\n• If outfit looks FORMAL or BUSINESS → FULL TUCK: clean, pressed, all fabric inside.\n• If outfit looks STREETWEAR or CASUAL → UNTUCKED: shirt hem hangs over waistband.\nThe tuck style dramatically changes the outfit's silhouette — get it right.`,
+        condition: (_: SceneContext, cats: ClothingCategory[], mode: OutfitMode) =>
+            cats.includes('top') && cats.includes('bottom') && (mode === 'combo_top_bottom' || mode === 'full_outfit' || mode === 'full_transfer'),
+    },
+    {
+        id: 'INTERACT_SCARF_NECKLINE',
+        category: 'PHYSICS_INTERACTION',
+        priority: 79,
+        content: `SCARF ↔ NECKLINE INTERACTION: The scarf must interact correctly with the top/outerwear neckline. High collar → scarf ON TOP of fabric. V-neck → scarf fills the opening. Collared shirt → scarf drapes OVER collar. Open jacket → scarf sits INSIDE the opening. Never clip through or merge with neckline fabric.`,
+        condition: (_: SceneContext, cats: ClothingCategory[]) =>
+            cats.includes('scarf') && (cats.includes('top') || cats.includes('outerwear')),
+    },
+    {
+        id: 'INTERACT_BAG_OVER_OUTERWEAR',
+        category: 'PHYSICS_INTERACTION',
+        priority: 77,
+        content: `BAG ↔ OUTERWEAR INTERACTION: Crossbody/shoulder bag strap goes OVER the outerwear (not underneath). Bag body rests at hip OUTSIDE the jacket. The strap creates a visible diagonal line across the chest, on top of all garment layers. If jacket lapels exist, strap passes over them.`,
+        condition: (_: SceneContext, cats: ClothingCategory[]) =>
+            cats.includes('bag') && cats.includes('outerwear'),
+    },
+    {
+        id: 'INTERACT_HAT_GLASSES',
+        category: 'PHYSICS_INTERACTION',
+        priority: 76,
+        content: `HAT ↔ EYEWEAR COEXISTENCE: Both items sit on the head/face simultaneously. Brimmed hats may cast shadow on the top of glasses frames. Sunglasses can be pushed up onto the brim. Beanies sit above eyebrows, glasses below — no interference. The hat NEVER pushes glasses down or distorts the frame.`,
+        condition: (_: SceneContext, cats: ClothingCategory[]) =>
+            cats.includes('hat') && cats.includes('eyewear'),
+    },
+    {
+        id: 'INTERACT_DRESS_BELT_CINCH',
+        category: 'PHYSICS_INTERACTION',
+        priority: 79,
+        content: `DRESS ↔ BELT CINCH: Belt cinches the dress at the waist creating a defined silhouette. Above belt: fabric bloases slightly with gathered fullness. Below belt: dress flows from the cinched point. BuckLe at center front. The dress silhouette CHANGES dramatically — a loose dress becomes fitted with a belt.`,
+        condition: (_: SceneContext, cats: ClothingCategory[]) =>
+            cats.includes('dress') && cats.includes('belt'),
+    },
+    {
+        id: 'INTERACT_WATCH_SLEEVE',
+        category: 'PHYSICS_INTERACTION',
+        priority: 74,
+        content: `WATCH ↔ SLEEVE INTERACTION: Short sleeves → watch fully visible. Long sleeves → watch peeks from under cuff OR sleeve is pushed up above the watch. Tight sleeves → watch outline subtly visible through fabric. The sleeve accommodates the watch naturally.`,
+        condition: (_: SceneContext, cats: ClothingCategory[]) =>
+            (cats.includes('watch') || cats.includes('jewelry')) && (cats.includes('top') || cats.includes('outerwear')),
+    },
+    {
+        id: 'INTERACT_OUTERWEAR_SCARF',
+        category: 'PHYSICS_INTERACTION',
+        priority: 78,
+        content: `OUTERWEAR ↔ SCARF INTERACTION: Scarf can be INSIDE collar (tucked, only center visible), OVER collar (draped on top, ends hanging), or WRAPPED above collar (hiding it). The scarf and collar must have clear occlusion — one in front of the other, never merging.`,
+        condition: (_: SceneContext, cats: ClothingCategory[]) =>
+            cats.includes('scarf') && cats.includes('outerwear'),
+    },
+    {
+        id: 'MULTI_ITEM_COLOR_HARMONY',
+        category: 'STYLE_CONSTRAINT',
+        priority: 70,
+        content: `COLOR HARMONY: When multiple items come from different product images, they may have different lighting/white balance. Normalize ALL items to match the person's photo lighting. Ensure metals (belt buckle, jewelry, watch, bag hardware) are consistent — all gold or all silver unless intentionally mixed.`,
+        condition: (_: SceneContext, cats: ClothingCategory[]) => cats.length >= 3,
     },
     {
         id: 'FIT_INTENTION',
@@ -411,6 +540,7 @@ export class DynamicPromptBuilder {
             'duplicate body parts, multiple people in output',
             'bad hands, mutated hands, fused fingers, too many fingers',
             'collage, side-by-side, split screen, before-after comparison',
+            'original clothing visible, double layered clothing, old garment showing through, fabric from previous outfit, clothing underneath new garment',
         ]
 
         return {

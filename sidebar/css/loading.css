@@ -1,0 +1,516 @@
+/* ===========================================
+   SIDEBAR INITIAL LOADING STATE
+   =========================================== */
+.sidebar-loading-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+  gap: var(--space-3);
+  padding: 40px 20px;
+}
+
+.sidebar-loading-spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid var(--color-background-secondary);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: sidebarSpin 0.8s linear infinite;
+}
+
+.sidebar-loading-text {
+  font-size: var(--font-size-sm);
+  color: var(--color-foreground-secondary);
+  font-weight: 500;
+}
+
+@keyframes sidebarSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ===========================================
+   LOADING OVERLAY - ANIME STYLE
+   =========================================== */
+.loading-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.65);
+  /* More transparent */
+  backdrop-filter: blur(16px);
+  /* Stronger blur */
+  -webkit-backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+
+.loading-content-wrapper {
+  background: rgba(255, 255, 255, 0.85);
+  padding: 32px;
+  border-radius: 32px;
+  box-shadow:
+    0 10px 40px rgba(188, 170, 164, 0.15),
+    0 0 0 1px rgba(255, 255, 255, 0.8) inset;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  max-width: 300px;
+  width: 90%;
+  animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: scale(0.9) translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Anime Mascot SVG */
+.anime-mascot {
+  width: 140px;
+  height: 140px;
+  position: relative;
+}
+
+.chibi-character {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.1));
+}
+
+/* Animations */
+.mascot-glow {
+  animation: pulseGlow 2s infinite ease-in-out;
+  transform-origin: center;
+}
+
+@keyframes pulseGlow {
+
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.8;
+    transform: scale(1.1);
+  }
+}
+
+.wand-animation {
+  animation: wandWave 2s infinite ease-in-out;
+  transform-origin: 130px 120px;
+  /* Pivot at hand */
+}
+
+@keyframes wandWave {
+
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+
+  25% {
+    transform: rotate(-10deg);
+  }
+
+  75% {
+    transform: rotate(5deg);
+  }
+}
+
+.eye-blink {
+  animation: blink 3.5s infinite;
+  transform-origin: center;
+}
+
+@keyframes blink {
+
+  0%,
+  96%,
+  100% {
+    transform: scaleY(1);
+  }
+
+  98% {
+    transform: scaleY(0.1);
+  }
+}
+
+/* Sparkles Animation */
+.sparkle-1,
+.sparkle-2,
+.sparkle-3 {
+  opacity: 0;
+  animation: sparkleFloat 2s infinite;
+}
+
+.sparkle-1 {
+  animation-delay: 0s;
+}
+
+.sparkle-2 {
+  animation-delay: 0.6s;
+}
+
+.sparkle-3 {
+  animation-delay: 1.2s;
+}
+
+@keyframes sparkleFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.5);
+  }
+
+  50% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1.2);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.5);
+  }
+}
+
+/* Fun Fitting Room Animation */
+.fun-loading-animation {
+  position: relative;
+  width: 140px;
+  height: 120px;
+  margin: 0 auto;
+}
+
+.fitting-room {
+  font-size: 65px;
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  animation: roomShake 1.5s infinite ease-in-out;
+  text-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+}
+
+@keyframes roomShake {
+
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(0deg);
+  }
+
+  25% {
+    transform: translateX(-50%) rotate(-3deg);
+  }
+
+  75% {
+    transform: translateX(-50%) rotate(3deg);
+  }
+}
+
+.clothes-in .cloth {
+  position: absolute;
+  font-size: 32px;
+  opacity: 0;
+  z-index: 5;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.15));
+}
+
+.c-1 {
+  animation: flyInLeft 2.5s infinite 0s;
+}
+
+.c-2 {
+  animation: flyInRight 2.5s infinite 0.5s;
+}
+
+.c-3 {
+  animation: flyInLeft 2.5s infinite 1.0s;
+}
+
+.c-4 {
+  animation: flyInRight 2.5s infinite 1.5s;
+}
+
+.c-5 {
+  animation: flyInLeft 2.5s infinite 2.0s;
+}
+
+@keyframes flyInLeft {
+  0% {
+    transform: translate(-70px, -40px) scale(0) rotate(-45deg);
+    opacity: 0;
+  }
+
+  20% {
+    opacity: 1;
+    transform: translate(-50px, -60px) scale(1.2) rotate(-20deg);
+  }
+
+  60% {
+    opacity: 1;
+    transform: translate(0px, -20px) scale(0.8) rotate(10deg);
+  }
+
+  80% {
+    transform: translate(40px, 40px) scale(0);
+    opacity: 0;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes flyInRight {
+  0% {
+    transform: translate(130px, -40px) scale(0) rotate(45deg);
+    opacity: 0;
+  }
+
+  20% {
+    opacity: 1;
+    transform: translate(110px, -60px) scale(1.2) rotate(20deg);
+  }
+
+  60% {
+    opacity: 1;
+    transform: translate(60px, -20px) scale(0.8) rotate(-10deg);
+  }
+
+  80% {
+    transform: translate(20px, 40px) scale(0);
+    opacity: 0;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+.sparkles-out .spark {
+  position: absolute;
+  font-size: 24px;
+  bottom: 40px;
+  left: 50%;
+  opacity: 0;
+  z-index: 15;
+}
+
+.s-1 {
+  animation: sparkOut 2s infinite 0.2s;
+}
+
+.s-2 {
+  animation: sparkOut 2s infinite 0.9s;
+}
+
+.s-3 {
+  animation: sparkOut 2s infinite 1.6s;
+}
+
+@keyframes sparkOut {
+  0% {
+    transform: translate(-50%, 0) scale(0);
+    opacity: 0;
+  }
+
+  30% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translate(calc(-50% + var(--tx, 30px)), -70px) scale(1.8) rotate(180deg);
+    opacity: 0;
+  }
+}
+
+.s-1 {
+  --tx: -50px;
+}
+
+.s-2 {
+  --tx: 0px;
+}
+
+.s-3 {
+  --tx: 50px;
+}
+
+/* Loading Text & Progress */
+.loading-info {
+  text-align: center;
+  width: 100%;
+}
+
+.anime-title {
+  font-family: var(--font-family-heading);
+  color: var(--color-primary-dark);
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 12px;
+  letter-spacing: 0.5px;
+}
+
+/* Magic Progress Bar */
+.magic-progress-container {
+  width: 100%;
+  height: 8px;
+  background: #f0ebe9;
+  border-radius: 10px;
+  overflow: visible;
+  /* Allow sparkle to overflow */
+  position: relative;
+  margin-bottom: 8px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.magic-progress-bar {
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.magic-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ffcc80, #ff8a80, #81d4fa);
+  background-size: 200% 100%;
+  border-radius: 10px;
+  transition: width 0.3s ease-out;
+  animation: gradientFlow 2s linear infinite;
+}
+
+@keyframes gradientFlow {
+  0% {
+    background-position: 100% 0%;
+  }
+
+  100% {
+    background-position: -100% 0%;
+  }
+}
+
+.anime-percent {
+  font-family: var(--font-family-body);
+  font-size: 12px;
+  font-weight: 700;
+  color: #bcaaa4;
+}
+
+.anime-tip {
+  font-family: var(--font-family-body);
+  font-size: 11px;
+  color: #a1887f;
+  margin-top: 12px;
+  opacity: 0.9;
+  font-style: italic;
+  line-height: 1.4;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.5);
+  border-radius: 12px;
+}
+
+/* ===========================================
+   TOAST NOTIFICATIONS
+   =========================================== */
+.toast {
+  position: fixed;
+  bottom: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 24px;
+  background: white;
+  border: 1px solid var(--color-border-dark);
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-sm);
+  color: var(--color-foreground);
+  box-shadow: var(--shadow-lg);
+  z-index: 1001;
+  animation: toastIn 0.3s ease;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toast.success {
+  border-left: 4px solid var(--color-success);
+}
+
+.toast.error {
+  border-left: 4px solid var(--color-error);
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 20px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* ===========================================
+   DEMO MODE BANNER
+   =========================================== */
+.demo-banner {
+  background: var(--gradient-primary-soft);
+  border: 1px solid rgba(141, 110, 99, 0.2);
+  color: var(--color-primary-dark);
+  padding: 8px;
+  border-radius: var(--radius-md);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.demo-banner.hidden {
+  display: none;
+}
+
+/* Empty state khi user chưa có ảnh model */
+.models-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px 8px;
+  color: var(--color-foreground-muted);
+  font-size: 11px;
+  text-align: center;
+  grid-column: 1 / -1;
+}
+
+.models-empty-state .material-symbols-outlined {
+  font-size: 28px;
+  opacity: 0.4;
+}
+
+.models-empty-state p {
+  margin: 0;
+  opacity: 0.6;
+}
+

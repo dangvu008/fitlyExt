@@ -32,6 +32,7 @@ export interface PromptResult {
   guidanceScale: number
 }
 
+
 /**
  * Category priority cho việc sắp xếp clothing items
  * Dress có priority cao nhất vì nó che cả top và bottom
@@ -58,13 +59,13 @@ function sortClothingByPriority(items: ClothingItem[]): ClothingItem[] {
  */
 function generateClothingDescription(items: ClothingItem[]): string {
   const sortedItems = sortClothingByPriority(items)
-  
+
   const descriptions = sortedItems.map((item) => {
     const categoryName = item.category
     const itemName = item.name || item.description || `${categoryName} item`
     return `- ${categoryName}: ${itemName}`
   })
-  
+
   return descriptions.join('\n')
 }
 
@@ -79,13 +80,13 @@ export function constructGeminiPrompt(
   clothingItems: ClothingItem[],
   quality: 'standard' | 'hd'
 ): PromptResult {
-  
+
   // Base prompt
   const basePrompt = 'Professional fashion photography of a person wearing:'
-  
+
   // Clothing descriptions
   const clothingDescription = generateClothingDescription(clothingItems)
-  
+
   // Preservation instructions - CRITICAL để giữ nguyên đặc điểm người dùng
   const preservationInstructions = `
 
@@ -95,13 +96,21 @@ CRITICAL REQUIREMENTS:
 - Keep body proportions, height, and build EXACTLY the same
 - Keep the original pose and posture
 - Maintain natural lighting conditions
-- Natural fabric textures with realistic wrinkles and folds
+
+FABRIC & MATERIAL ACCURACY (NON-NEGOTIABLE):
+- Each clothing item MUST preserve the EXACT SAME FABRIC MATERIAL/TEXTURE from its reference image
+- Smooth polyester MUST remain smooth polyester, NOT become denim or canvas
+- Denim MUST remain denim, cotton MUST remain cotton, silk MUST remain silk
+- Pay attention to: shininess/matte finish, weave pattern, fabric thickness, stiffness
+- Do NOT substitute or approximate materials — a smooth navy jacket is NOT a denim jacket
+
+- Natural fabric textures with realistic wrinkles and folds matching the actual material type
 - Professional studio photography quality
 - Realistic shadows and highlights
 - Proper garment fit and draping
 ${quality === 'hd' ? '- Ultra high resolution 4K output with fine details' : '- High resolution output'}
 - Photorealistic result, not illustration or cartoon`
-  
+
   // Negative prompt để tránh artifacts
   const negativePrompt = `
 deformed, distorted face, wrong anatomy, extra limbs, missing limbs, 
@@ -118,14 +127,14 @@ mutation, deformed, bad anatomy, bad proportions,
 cloned face, disfigured, missing arms, missing legs,
 extra arms, extra legs, malformed limbs
 `.trim()
-  
+
   // Combine full prompt
   const fullPrompt = `${basePrompt}\n${clothingDescription}\n${preservationInstructions}`
-  
+
   // Quality-specific parameters
   const numInferenceSteps = quality === 'hd' ? 75 : 50
   const guidanceScale = quality === 'hd' ? 8.5 : 7.5
-  
+
   return {
     prompt: fullPrompt.trim(),
     negativePrompt,
@@ -135,7 +144,8 @@ extra arms, extra legs, malformed limbs
 }
 
 /**
- * Validate clothing items trước khi construct prompt
+ * Validate clothing items trước khi construct prompt.
+ * Basic validation: category, imageUrl, length limits.
  */
 export function validateClothingItems(items: ClothingItem[]): {
   valid: boolean
@@ -144,21 +154,27 @@ export function validateClothingItems(items: ClothingItem[]): {
   if (!items || items.length === 0) {
     return { valid: false, error: 'Clothing items array is empty' }
   }
-  
+
   if (items.length > 5) {
     return { valid: false, error: 'Maximum 5 clothing items allowed' }
   }
-  
+
   const validCategories = ['top', 'bottom', 'dress', 'shoes', 'accessories']
   for (const item of items) {
     if (!validCategories.includes(item.category)) {
       return { valid: false, error: `Invalid category: ${item.category}` }
     }
-    
+
     if (!item.imageUrl) {
       return { valid: false, error: 'All items must have imageUrl' }
     }
+
+    const toCheck = [item.name, item.description].filter(Boolean).join(' ')
+    if (toCheck.length > 200) {
+      return { valid: false, error: 'Clothing metadata is too long (max 200 chars).' }
+    }
   }
-  
+
   return { valid: true }
 }
+

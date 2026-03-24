@@ -3,6 +3,10 @@
  * Purpose: Centralized error handling và gem refund logic
  * Layer: Application
  * 
+ * @deprecated - Not currently imported by process-tryon/index.ts.
+ *   The Edge Function handles errors inline for better flow control.
+ *   Kept for potential future adoption. TODO: Remove if not adopted by v2.0
+ * 
  * Data Contract:
  * - Input: { error: Error, context: ErrorContext }
  * - Output: { errorType: string, message: string, shouldRefund: boolean, statusCode: number }

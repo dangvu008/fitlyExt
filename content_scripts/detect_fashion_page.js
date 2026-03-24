@@ -2,22 +2,29 @@
  * File: detect_fashion_page.js
  * Purpose: Xác định trang hiện tại có phải trang thời trang / e-commerce hay không
  * Layer: Content Script / Filter (L1 + L2)
+ * Domain: Detection → [hover button flow]
  *
  * Data Contract:
  * - Input: window.location (URL hiện tại), document <meta>, <title>
  * - Output: window.__fitlyIsFashionPage (boolean) — cached result
+ *          window.__fitlyIsProductPage (boolean) — e-commerce product page flag
+ *          window.__fitlyIsFashionDomainWhitelisted (boolean) — whitelist flag
  *
  * Flow:
  * 1. Check domain against FASHION_DOMAINS whitelist (đa quốc gia)
- * 2. Check <title>, <meta> keywords/description for fashion keywords (đa ngôn ngữ)
- * 3. Check URL path for product patterns
- * 4. Exclude non-product paths (/login, /cart, /checkout, /account)
- * 5. Cache result per page load
+ * 2. Detect e-commerce platform from HTML (meta, link, script, body class)
+ * 3. Detect e-commerce platform from JS globals (Shopify, WooCommerce, etc.)
+ * 4. Check <title>, <meta> keywords/description for fashion keywords (đa ngôn ngữ)
+ * 5. Check URL path for product patterns
+ * 6. Exclude non-product paths (/login, /cart, /checkout, /account)
+ * 7. Cache result per page load
+ * 8. Delayed re-detection (2.5s) for late-loading platforms
  *
  * Edge Cases:
  * - Marketplace domains (amazon, ebay) — only match fashion sub-paths
  * - Generic domains — fallback to meta/title keyword detection
  * - International sites with non-Latin URLs
+ * - Late-loading JS globals (Shopify object)
  */
 
 (function () {
@@ -35,7 +42,7 @@
     const FASHION_DOMAINS = [
         // Vietnam
         'shopee.vn', 'lazada.vn', 'tiki.vn', 'sendo.vn',
-        'onedoshop.com', 'weeboo.vn', 'coolmate.me', 'routine.vn',
+        'onedoshop.com', 'weeboo.vn', 'coolmate.me', 'routine.vn', 'aristino.com',
         'canifa.com', 'ivy-mode.com', 'elise.vn', 'hnoss.com',
         'yody.vn', 'pantio.vn', 'lados.vn', 'orion.vn',
         'hnshop.vn', 'sixdo.vn', 'hnclassic.vn', 'juno.vn',
@@ -202,13 +209,85 @@
     // ==========================================
 
     /**
-     * Fingerprint e-commerce platforms via JS globals + body classes + meta.
+     * Detect e-commerce platform from HTML elements only (meta, link, script, body).
+     * Does NOT depend on JS globals — works reliably at document_idle.
+     *
+     * Shopify: meta[name="shopify-*"], link[href*="cdn.shopify.com"],
+     *          script[src*="cdn.shopify.com"], .shopify-section
+     * WooCommerce: body.woocommerce, meta[name="generator"][content*="WooCommerce"]
+     * Magento: meta[name="generator"][content*="Magento"], [data-mage-init]
+     * BigCommerce: link[href*="bigcommerce.com"], script[src*="bigcommerce.com"]
+     * Squarespace: meta[name="generator"][content*="Squarespace"]
+     * General: meta[property="product:price:amount"]
+     */
+    function detectPlatformFromHTML() {
+        try {
+            // Shopify — most common for indie fashion brands
+            if (
+                document.querySelector('meta[name="shopify-digital-wallet"]')
+                || document.querySelector('meta[name="shopify-checkout-api-token"]')
+                || document.querySelector('link[href*="cdn.shopify.com"]')
+                || document.querySelector('script[src*="cdn.shopify.com"]')
+                || document.querySelector('.shopify-section')
+                || document.querySelector('[data-shopify]')
+            ) {
+                return 'shopify';
+            }
+
+            // WooCommerce
+            if (
+                document.body?.classList.contains('woocommerce')
+                || document.querySelector('meta[name="generator"][content*="WooCommerce"]')
+                || document.querySelector('link[href*="woocommerce"]')
+            ) {
+                return 'woocommerce';
+            }
+
+            // Magento / Adobe Commerce
+            if (
+                document.querySelector('meta[name="generator"][content*="Magento"]')
+                || document.querySelector('[data-mage-init]')
+            ) {
+                return 'magento';
+            }
+
+            // BigCommerce
+            if (
+                document.querySelector('link[href*="bigcommerce.com"]')
+                || document.querySelector('script[src*="bigcommerce.com"]')
+            ) {
+                return 'bigcommerce';
+            }
+
+            // Squarespace Commerce
+            if (
+                document.querySelector('meta[name="generator"][content*="Squarespace"]')
+            ) {
+                return 'squarespace';
+            }
+
+            // Product price meta (Facebook Commerce / general e-commerce)
+            if (document.querySelector('meta[property="product:price:amount"]')) {
+                return 'generic-ecommerce';
+            }
+        } catch (e) {
+            // DOM query errors — skip
+        }
+        return null;
+    }
+
+    /**
+     * Fingerprint e-commerce platforms via HTML + JS globals + DOM signals.
      * These signals are injected automatically by the platform — no manual config needed.
      *
      * Coverage:
      *   Shopify, WooCommerce, Magento (Adobe Commerce), BigCommerce,
      *   Squarespace Commerce, Wix Stores, PrestaShop, OpenCart, Salesforce Commerce,
      *   VTEX, Nopcommerce, Ecwid, Swell, Medusa, Vendure
+     *
+     * FIX: Thêm HTML-level detection (Layer A.5) chạy TRƯỚC JS globals check.
+     * → Giải quyết vấn đề window.Shopify chưa tồn tại khi content scripts chạy.
+     * → Set __fitlyIsProductPage flag khi detect thành công.
      */
     function isEcommerceProductPage() {
         try {
@@ -216,7 +295,26 @@
             // Set automatically by ALL major e-commerce platforms.
             // Shopify, WooCommerce (Yoast/RankMath), Magento, BigCommerce, PrestaShop.
             const ogType = document.querySelector('meta[property="og:type"]');
-            if (ogType && ogType.getAttribute('content') === 'product') return true;
+            if (ogType && ogType.getAttribute('content') === 'product') {
+                window.__fitlyIsProductPage = true;
+                return true;
+            }
+
+            // LAYER A.5 — HTML-level platform detection (NO JS globals needed)
+            // FIX: Detects Shopify/WooCommerce/etc. from <meta>, <link>, <script> tags
+            // → Works reliably at document_idle even when JS globals haven't loaded yet
+            const htmlPlatform = detectPlatformFromHTML();
+            if (htmlPlatform) {
+                const pathname = window.location.pathname;
+                if (PRODUCT_PATH_PATTERNS.test(pathname)) {
+                    window.__fitlyIsProductPage = true;
+                    return true;
+                }
+                if (document.querySelector('[itemtype*="schema.org/Product"]')) {
+                    window.__fitlyIsProductPage = true;
+                    return true;
+                }
+            }
 
             // LAYER B — STRONG: Platform JS globals
             // Each platform exposes a global object — reliable fingerprint.
@@ -226,18 +324,24 @@
                 || typeof window.wc_add_to_cart_params !== 'undefined' // WooCommerce
                 || typeof window.woocommerce_params !== 'undefined'     // WooCommerce
                 || typeof window.Magento !== 'undefined'      // Magento 1
-                || typeof window.require !== 'undefined' && document.querySelector('[data-mage-init]') // Magento 2
+                || (typeof window.require !== 'undefined' && document.querySelector('[data-mage-init]')) // Magento 2
                 || typeof window.BCData !== 'undefined'       // BigCommerce
-                || typeof window.Static !== 'undefined' && document.querySelector('[data-sqs-type="product"]') // Squarespace
+                || (typeof window.Static !== 'undefined' && document.querySelector('[data-sqs-type="product"]')) // Squarespace
                 || typeof window.Ecwid !== 'undefined'        // Ecwid widget
                 || typeof window.__vtex !== 'undefined'       // VTEX
             ) {
                 // Platform detected — still check if it's a product page (not homepage/category)
                 // via URL path or og:type (already checked above)
                 const pathname = window.location.pathname;
-                if (PRODUCT_PATH_PATTERNS.test(pathname)) return true;
+                if (PRODUCT_PATH_PATTERNS.test(pathname)) {
+                    window.__fitlyIsProductPage = true;
+                    return true;
+                }
                 // Also true if there's a product schema
-                if (document.querySelector('[itemtype*="schema.org/Product"]')) return true;
+                if (document.querySelector('[itemtype*="schema.org/Product"]')) {
+                    window.__fitlyIsProductPage = true;
+                    return true;
+                }
             }
 
             // LAYER C — MEDIUM: DOM structural signals
@@ -255,7 +359,10 @@
                 'button[data-add-to-cart]',
                 '[data-testid*="add-to-cart"]',
             ].join(','));
-            if (addToCartBtn) return true;
+            if (addToCartBtn) {
+                window.__fitlyIsProductPage = true;
+                return true;
+            }
 
             // C2: Product variant selectors (size, color pickers)
             const variantSelector = document.querySelector([
@@ -267,7 +374,10 @@
                 '[class*="size-selector"]',
                 '[id*="product-select"]',
             ].join(','));
-            if (variantSelector) return true;
+            if (variantSelector) {
+                window.__fitlyIsProductPage = true;
+                return true;
+            }
 
             // C3: Product price with schema markup
             const priceSchema = document.querySelector([
@@ -277,10 +387,16 @@
                 '[class*="ProductPrice"]',
                 '[class*="product-price"]',
             ].join(','));
-            if (priceSchema) return true;
+            if (priceSchema) {
+                window.__fitlyIsProductPage = true;
+                return true;
+            }
 
             // C4: Schema.org Product via microdata OR JSON-LD
-            if (document.querySelector('[itemtype*="schema.org/Product"]')) return true;
+            if (document.querySelector('[itemtype*="schema.org/Product"]')) {
+                window.__fitlyIsProductPage = true;
+                return true;
+            }
 
         } catch (e) {
             // DOM query errors — skip
@@ -379,6 +495,7 @@
         // STEP 2: Check whitelisted fashion domains
         if (isDomainWhitelisted(hostname)) {
             window.__fitlyIsFashionPage = true;
+            window.__fitlyIsFashionDomainWhitelisted = true;
             return true;
         }
 
@@ -402,9 +519,47 @@
     // Expose for other content scripts
     window.__fitlyDetectFashionPage = detectFashionPage;
 
+    /**
+     * Request background to inject fashion-specific scripts (hover buttons, detection strategies).
+     * These scripts are NOT in manifest.json — they're lazy-loaded only on fashion pages.
+     */
+    function requestFashionScriptsInjection() {
+        if (window.__fitlyFashionScriptsRequested) return;
+        window.__fitlyFashionScriptsRequested = true;
+        try {
+            chrome.runtime.sendMessage({ type: 'INJECT_FASHION_SCRIPTS' }).catch(() => { });
+        } catch (e) {
+            // Extension context invalidated — ignore
+        }
+    }
+
     // Run detection when DOM is ready
     function initDetection() {
-        detectFashionPage();
+        const result = detectFashionPage();
+
+        // Scalable mode: always load hover stack once on normal pages.
+        // Final decision to show buttons is handled by downstream image-level filters.
+        requestFashionScriptsInjection();
+
+        // FIX: Delayed re-detection — catch late-loading platforms (Shopify JS globals, etc.)
+        // Many platforms inject their JS globals AFTER document_idle.
+        // This second pass catches platforms missed in the initial detection.
+        if (!window.__fitlyIsFashionPage) {
+            setTimeout(() => {
+                // Clear cached result to force fresh detection
+                delete window.__fitlyIsFashionPage;
+                delete window.__fitlyIsProductPage;
+                const result = detectFashionPage();
+
+                // Notify hover script for both true/false transitions.
+                if (result) {
+                    requestFashionScriptsInjection();
+                }
+                window.dispatchEvent(new CustomEvent('fitly:fashion-detection-ready', {
+                    detail: { isFashion: result }
+                }));
+            }, 2500);
+        }
     }
 
     if (document.readyState === 'loading') {
@@ -412,5 +567,64 @@
     } else {
         initDetection();
     }
+
+    // ==========================================
+    // SPA NAVIGATION WATCHER
+    // ==========================================
+
+    /**
+     * Detect SPA navigation (pushState, popstate, hashchange).
+     * On URL change: clear cache → re-detect → dispatch event.
+     *
+     * FIX: Nhiều trang fashion (Shopee, ASOS, Next.js sites) dùng SPA routing.
+     * Không có watcher → detection chỉ chạy 1 lần → buttons không hiện trên trang mới.
+     */
+    let lastKnownUrl = window.location.href;
+
+    function onSpaNavigate() {
+        const currentUrl = window.location.href;
+        if (currentUrl === lastKnownUrl) return;
+        lastKnownUrl = currentUrl;
+
+        // Clear cached result — force re-detection
+        delete window.__fitlyIsFashionPage;
+
+        // Delay re-detection — wait for SPA to render new DOM
+        setTimeout(() => {
+            detectFashionPage();
+
+            // Keep stack available after SPA route changes (domain-agnostic support)
+            requestFashionScriptsInjection();
+
+            // Notify other scripts (inject_image_hover_button.js)
+            window.dispatchEvent(new CustomEvent('fitly:fashion-detection-ready', {
+                detail: { isFashion: window.__fitlyIsFashionPage }
+            }));
+        }, 800);
+    }
+
+    // Listen for browser back/forward navigation
+    window.addEventListener('popstate', onSpaNavigate);
+    window.addEventListener('hashchange', onSpaNavigate);
+
+    // Intercept history.pushState / replaceState — SPA routing dùng cái này
+    const origPushState = history.pushState;
+    const origReplaceState = history.replaceState;
+
+    history.pushState = function (...args) {
+        origPushState.apply(this, args);
+        onSpaNavigate();
+    };
+    history.replaceState = function (...args) {
+        origReplaceState.apply(this, args);
+        onSpaNavigate();
+    };
+
+    // Fallback polling — catch router libraries sử dụng custom methods
+    setInterval(() => {
+        if (window.location.href !== lastKnownUrl) {
+            onSpaNavigate();
+        }
+    }, 2000);
 
 })();

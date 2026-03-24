@@ -1,0 +1,104 @@
+/* ===========================================
+   DESIGN TOKENS - Synced with Web App
+   =========================================== */
+:root {
+  /* Typography — Distinctive pairing: Playfair Display (editorial) + Manrope (geometric sans) */
+  --font-family-heading: 'Playfair Display', serif;
+  --font-family-body: 'Manrope', sans-serif;
+  --font-family: var(--font-family-body);
+
+  /* Type Scale — Modular ratio ~1.25, fluid clamp(), 6 sizes with clear hierarchy */
+  --font-size-xs: clamp(0.625rem, 0.6rem + 0.1vw, 0.6875rem);     /* ~10-11px */
+  --font-size-sm: clamp(0.75rem, 0.7rem + 0.15vw, 0.8125rem);     /* ~12-13px */
+  --font-size-base: clamp(0.8125rem, 0.78rem + 0.15vw, 0.875rem);  /* ~13-14px */
+  --font-size-md: var(--font-size-base); /* Alias for backward compat */
+  --font-size-lg: clamp(1rem, 0.95rem + 0.2vw, 1.0625rem);        /* ~16-17px */
+  --font-size-xl: clamp(1.125rem, 1.05rem + 0.25vw, 1.25rem);     /* ~18-20px */
+  --font-size-2xl: clamp(1.375rem, 1.25rem + 0.4vw, 1.5rem);      /* ~22-24px */
+
+  /* Colors — OKLCH (perceptually uniform) · Warm earth tone palette */
+  --color-primary: oklch(73% 0.04 50);        /* Beige/Brown Light */
+  --color-primary-dark: oklch(55% 0.07 50);   /* Earth Brown */
+
+  --color-background: oklch(98.5% 0.008 80);  /* Warm White/Cream */
+  --color-background-secondary: oklch(95% 0.012 65);
+  --color-background-elevated: oklch(99.5% 0.003 80);
+
+  /* Foreground — Warm-tinted (never pure gray — brand cohesion) */
+  --color-foreground: oklch(35% 0.012 50);           /* Primary text */
+  --color-foreground-secondary: oklch(55% 0.01 50);  /* Secondary text */
+  --color-foreground-muted: oklch(70% 0.008 50);     /* Muted/caption text */
+
+  --color-card: oklch(99.5% 0.003 80);
+  --color-card-elevated: oklch(99.5% 0.003 80);
+
+  --color-border: oklch(96% 0.006 60);
+  --color-border-light: oklch(97.5% 0.004 60);
+  --color-border-dark: oklch(91% 0.008 60);
+
+  --color-muted: oklch(95% 0.012 65);
+  --color-muted-foreground: oklch(55% 0.01 50);
+  --color-input: oklch(95% 0.012 65);
+
+  /* Primary Gradient — Subtle & Elegant */
+  --color-primary-start: oklch(73% 0.04 50);
+  --color-primary-end: oklch(55% 0.07 50);
+  --color-primary-hover: oklch(55% 0.07 50);
+
+  --gradient-primary: linear-gradient(135deg, var(--color-primary-start), var(--color-primary-end));
+  --gradient-primary-soft: linear-gradient(135deg, oklch(92% 0.02 50), oklch(90% 0.025 50));
+  --gradient-primary-medium: linear-gradient(135deg, oklch(88% 0.03 50), oklch(85% 0.04 50));
+
+  /* Accent Colors */
+  --color-accent: oklch(55% 0.07 50);
+  --color-accent-hover: oklch(48% 0.08 50);
+
+  /* Status Colors — OKLCH for perceptual consistency */
+  --color-success: oklch(65% 0.17 160);
+  --color-error: oklch(55% 0.22 27);
+  --color-warning: oklch(75% 0.16 75);
+  --color-info: oklch(55% 0.17 255);
+
+  /* Spacing — 4pt base system */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* Border Radius — Rounded 2xl / Full */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  --radius-full: 9999px;
+
+  /* Shadows — Warm-tinted with OKLCH (matching brown hue) */
+  --shadow-sm: 0 1px 2px oklch(55% 0.04 50 / 0.06);
+  --shadow-md: 0 2px 8px oklch(55% 0.04 50 / 0.06);
+  --shadow-lg: 0 4px 20px oklch(55% 0.04 50 / 0.08);
+  --shadow-xl: 0 12px 40px oklch(55% 0.04 50 / 0.12);
+  --shadow-primary: 0 4px 16px oklch(55% 0.07 50 / 0.2);
+  --shadow-primary-lg: 0 8px 24px oklch(55% 0.07 50 / 0.3);
+  --shadow-diffusion: 0 20px 40px -15px oklch(55% 0.04 50 / 0.08);
+
+  /* Transitions — Exponential easing (no bounce/elastic — feels dated per Impeccable) */
+  --ease-premium: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);    /* Smooth, refined default */
+  --ease-spring: var(--ease-out-quart);                 /* Alias: was bounce, now smooth */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);      /* Snappy, confident */
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);       /* State toggles */
+  --transition-fast: 0.12s var(--ease-premium);
+  --transition-base: 0.2s var(--ease-premium);
+  --transition-slow: 0.35s var(--ease-out-expo);
+  --transition-spring: 0.4s var(--ease-out-quart);      /* Was 0.5s bounce, now smooth */
+
+  /* Stagger token — for list item entry animations */
+  --stagger-delay: 40ms;
+
+  /* Layout */
+  --sidebar-width: 430px;
+  --header-height: 64px;
+}

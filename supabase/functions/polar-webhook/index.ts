@@ -23,10 +23,8 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import * as crypto from 'https://deno.land/std@0.168.0/crypto/mod.ts'
 
-const corsHeaders = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, polar-webhook-signature',
-}
+import { createCorsHeaders } from '../lib/security_headers.ts'
+import { getDecryptedKey } from '../lib/crypto_vault.ts'
 
 // Hàm xác thực chữ ký Webhook (HMAC SHA-256)
 async function verifySignature(payload: string, signature: string, secret: string): Promise<boolean> {
@@ -50,6 +48,10 @@ async function verifySignature(payload: string, signature: string, secret: strin
 }
 
 serve(async (req) => {
+    const origin = req.headers.get('Origin');
+    const corsHeaders = createCorsHeaders(origin);
+    corsHeaders['Access-Control-Allow-Headers'] += ', polar-webhook-signature';
+
     // Xử lý CORS (nếu Polar có gửi preflight, dù thường là POST trực tiếp)
     if (req.method === 'OPTIONS') {
         return new Response('ok', { headers: corsHeaders })
@@ -58,7 +60,17 @@ serve(async (req) => {
     try {
         const payloadText = await req.text()
         const signature = req.headers.get('polar-webhook-signature')
-        const webhookSecret = Deno.env.get('POLAR_WEBHOOK_SECRET')
+
+        // Get webhook secret: DB encrypted (AES-256-GCM) → env fallback
+        let webhookSecret: string | null = null
+        try {
+            webhookSecret = await getDecryptedKey('polar_webhook')
+        } catch (err) {
+            console.warn('[polar-webhook] DB key read failed, trying env fallback:', err)
+        }
+        if (!webhookSecret) {
+            webhookSecret = Deno.env.get('POLAR_WEBHOOK_SECRET') || null
+        }
 
         if (!signature || !webhookSecret) {
             console.error('Missing signature or secret');

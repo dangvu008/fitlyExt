@@ -24,6 +24,7 @@ let allOutfitsSelectedIds = [];
 let allOutfitsFavoriteIds = [];
 let allOutfitsSearchQuery = '';
 let allOutfitsSearchVisible = false;
+let isMultiSelectMode = false;
 
 /**
  * Normalize image URL for dedup: strip query params (signed tokens).
@@ -75,62 +76,36 @@ function toggleFavorite(id) {
 }
 
 // ==========================================
-// OPEN / CLOSE
+// OPEN / CLOSE — now delegated to unified wardrobe section
 // ==========================================
 
 async function openAllOutfits() {
-    const section = document.getElementById('all-outfits-section');
-    if (!section) return;
-
-    // STEP 1: Load favorites
-    loadFavoriteOutfitIds();
-
-    // STEP 2: Save visibility state BEFORE hiding
-    const inlineResultEl = document.getElementById('inline-result-section');
-    const createdOutfitsEl = document.getElementById('created-outfits-list-section');
-    wasInlineResultVisible = inlineResultEl ? !inlineResultEl.classList.contains('hidden') : false;
-    wasCreatedOutfitsVisible = createdOutfitsEl ? !createdOutfitsEl.classList.contains('hidden') : false;
-
-    // STEP 3: Hide main content, show all outfits section
-    const mainContent = document.getElementById('main-content');
-    if (mainContent) mainContent.classList.add('hidden');
-    if (inlineResultEl) inlineResultEl.classList.add('hidden');
-    if (createdOutfitsEl) createdOutfitsEl.classList.add('hidden');
-    section.classList.remove('hidden');
-
-    // STEP 3: Reset state
-    allOutfitsActiveTab = 'all';
-    allOutfitsSelectedIds = [];
-    allOutfitsSearchQuery = '';
-    allOutfitsSearchVisible = false;
-
-    // STEP 4: Update tab UI
-    updateAllOutfitsTabs();
-
-    // STEP 5: Load data
-    await loadAllOutfitsData();
-
-    // STEP 6: Render
-    renderAllOutfitsGrid();
-    updateAllOutfitsBottomBar();
+    // Redirect to unified wardrobe with outfits tab
+    if (window.openWardrobe) {
+        await openWardrobe('outfits');
+        return;
+    }
 }
 
 function closeAllOutfits() {
-    const section = document.getElementById('all-outfits-section');
-    if (section) section.classList.add('hidden');
-
-    const mainContent = document.getElementById('main-content');
-    if (mainContent) mainContent.classList.remove('hidden');
-
-    // Restore previously visible sections
-    if (wasInlineResultVisible) {
-        document.getElementById('inline-result-section')?.classList.remove('hidden');
+    // Redirect to unified wardrobe close
+    if (window.closeWardrobe) {
+        closeWardrobe();
+        return;
     }
-    if (wasCreatedOutfitsVisible) {
-        document.getElementById('created-outfits-list-section')?.classList.remove('hidden');
-    }
+}
 
+/**
+ * Initialize outfits data and render (called by wardrobe tab switch)
+ */
+async function initOutfitsView() {
+    loadFavoriteOutfitIds();
     allOutfitsSelectedIds = [];
+    allOutfitsSearchQuery = '';
+    allOutfitsSearchVisible = false;
+    await loadAllOutfitsData();
+    renderAllOutfitsGrid();
+    updateAllOutfitsBottomBar();
 }
 
 // ==========================================
@@ -152,6 +127,7 @@ async function loadAllOutfitsData() {
                     imageUrl: outfit.result_image_url,
                     clothingUrl: outfit.clothing_image_url,
                     modelUrl: outfit.model_image_url,
+                    sourceUrl: outfit.source_url || null,
                     timestamp: outfit.created_at ? new Date(outfit.created_at).getTime() : Date.now(),
 
                     tags: outfit.tags || [],
@@ -176,6 +152,14 @@ async function loadAllOutfitsData() {
     } catch (_err) {
         // Non-critical: if we can't load deleted list, merge proceeds normally
     }
+
+    // STEP 1.6: Also load local URL tombstones (for tryon_history items deleted locally)
+    try {
+        const store = await chrome.storage.local.get(['fitly_deleted_outfit_urls']);
+        if (store.fitly_deleted_outfit_urls?.length > 0) {
+            store.fitly_deleted_outfit_urls.forEach(url => cloudDeletedImageUrls.add(url));
+        }
+    } catch (_) { /* ignore */ }
 
     // STEP 2: Merge local try-on results if not already in saved
     // Dedup by id, imageUrl, AND normalized URL (strip query params for signed tokens)
@@ -203,6 +187,7 @@ async function loadAllOutfitsData() {
                     imageUrl: result.imageUrl,
                     clothingUrl: result.clothingUrl,
                     modelUrl: result.modelUrl,
+                    sourceUrl: result.sourceUrl || null,
                     timestamp: result.timestamp || Date.now(),
 
                     tags: result.tag ? [result.tag] : [],
@@ -265,6 +250,11 @@ function getFilteredOutfits() {
 
     if (allOutfitsActiveTab === 'favorites') {
         filtered = filtered.filter(o => allOutfitsFavoriteIds.includes(o.id));
+    } else if (allOutfitsActiveTab === 'shared') {
+        filtered = filtered.filter(o => o.isShared);
+    } else if (allOutfitsActiveTab === 'week') {
+        const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+        filtered = filtered.filter(o => o.timestamp >= oneWeekAgo);
     } else if (allOutfitsActiveTab === 'external') {
         filtered = filtered.filter(o => o.source === 'external');
     }
@@ -296,11 +286,7 @@ async function switchAllOutfitsTab(tab) {
 }
 
 function updateAllOutfitsTabs() {
-    const tabs = document.querySelectorAll('#all-outfits-section .ao-tab');
-    tabs.forEach(tabEl => {
-        const tabName = tabEl.dataset.tab;
-        tabEl.classList.toggle('active', tabName === allOutfitsActiveTab);
-    });
+    // No-op: tabs are now managed by wardrobe top-level tabs
 }
 
 // ==========================================
@@ -310,6 +296,8 @@ function updateAllOutfitsTabs() {
 function renderAllOutfitsGrid() {
     const grid = document.getElementById('all-outfits-grid');
     if (!grid) return;
+
+    updateAoStatsBar();
 
     const filtered = getFilteredOutfits();
 
@@ -342,31 +330,80 @@ function renderAllOutfitsGrid() {
     grid.querySelectorAll('.ao-card').forEach(card => {
         const id = card.dataset.id;
 
-        // Select checkbox
-        card.querySelector('.ao-card-check')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            toggleOutfitSelect(id);
+        // Standalone favorite button on image
+        const favBtn = card.querySelector('.ao-fav-btn');
+        if (favBtn) {
+            favBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleFavorite(id);
+            });
+        }
+
+        // Quick hover actions
+        card.querySelectorAll('.ao-qa-btn').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const action = btn.dataset.action;
+                const outfit = allOutfitsData.find(o => o.id === id);
+                if (!outfit) return;
+
+                if (action === 'share') {
+                    if (window.handleResultShare) handleResultShare(outfit.imageUrl, outfit.name);
+                } else if (action === 'download') {
+                    if (window.handleResultDownload) handleResultDownload(outfit.imageUrl, outfit.name);
+                } else if (action === 'retry') {
+                    if (window.retryOutfit) await retryOutfit(outfit);
+                } else if (action === 'more') {
+                    if (window.showOutfitContextMenu) showOutfitContextMenu(e, id);
+                }
+            });
         });
 
-        // Favorite button
-        card.querySelector('.ao-fav-btn')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            toggleFavorite(id);
-        });
-
-        // Delete button
-        card.querySelector('.ao-del-btn')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            deleteOutfit(id);
-        });
-
-        // Click card → view detail
+        // Click card → multi-select OR view detail
         card.addEventListener('click', () => {
-            const outfit = allOutfitsData.find(o => o.id === id);
-            if (outfit && window.showResultInline) {
-                closeAllOutfits();
-                showResultInline({ imageUrl: outfit.imageUrl, id: outfit.id, name: outfit.name });
+            if (isMultiSelectMode) {
+                toggleOutfitSelect(id);
+                updateBulkBar();
+                return;
             }
+            const outfit = allOutfitsData.find(o => o.id === id);
+            if (outfit && window.openOutfitDetail) {
+                openOutfitDetail(outfit);
+            }
+        });
+
+        // Click card name → inline rename
+        const nameEl = card.querySelector('.ao-card-name');
+        if (nameEl) {
+            nameEl.addEventListener('click', (e) => {
+                e.stopPropagation();
+                // Enable inline editing
+                nameEl.contentEditable = "true";
+                nameEl.focus();
+                // Select all text
+                document.execCommand('selectAll', false, null);
+
+                // Save on Enter or Blur
+                const saveRename = async () => {
+                    nameEl.contentEditable = "false";
+                    const newName = nameEl.textContent.trim();
+                    if (!newName) {
+                        nameEl.textContent = allOutfitsData.find(o => o.id === id)?.name || 'Outfit';
+                        return;
+                    }
+                    if (window.renameOutfit) {
+                        await renameOutfit(id, newName);
+                    }
+                };
+                nameEl.onblur = saveRename;
+                nameEl.onkeydown = (ev) => { if ('Enter' === ev.key && !ev.shiftKey) { ev.preventDefault(); nameEl.blur(); } };
+            });
+        }
+
+        // Right-click card → open context menu
+        card.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            if (window.showOutfitContextMenu) showOutfitContextMenu(e, id);
         });
 
         // Fix broken images
@@ -409,31 +446,44 @@ function renderAllOutfitsGrid() {
 function renderAllOutfitCard(outfit) {
     const isSelected = allOutfitsSelectedIds.includes(outfit.id);
     const isFav = allOutfitsFavoriteIds.includes(outfit.id);
+    const isShared = outfit.isShared; // mocked
+    const isNew = outfit.timestamp && (Date.now() - outfit.timestamp < 24 * 60 * 60 * 1000); // < 24h
+    
+    // Badges HTML
+    let badgesHtml = '';
+    if (isNew) badgesHtml += '<span class="ao-badge ao-badge-new">Mới</span>';
+    if (isFav) badgesHtml += '<span class="ao-badge ao-badge-fav"><span class="material-symbols-outlined" style="font-size:12px">favorite</span></span>';
+    if (isShared) badgesHtml += '<span class="ao-badge ao-badge-shared">Đã share</span>';
 
-    // Generate style tags
-    const styleTags = generateStyleTags(outfit);
-    const tagsHtml = styleTags.length > 0
-        ? styleTags.map(tag => `<span class="ao-style-tag">${escapeHtml(tag)}</span>`).join('')
-        : '';
+    // Items Strip (Emoji)
+    // currently we don't have detailed item list in DB `outfit`, so mock 👕👖 for now.
+    const emojis = "👕👖";
 
     return `
         <div class="ao-card ${isSelected ? 'ao-card--selected' : ''}" data-id="${outfit.id}">
             <div class="ao-card-image-wrap">
-                <img src="${outfit.imageUrl}" alt="${escapeHtml(outfit.name)}" class="ao-card-img" loading="lazy"
-                     referrerpolicy="no-referrer">
-                <div class="ao-card-check ${isSelected ? 'checked' : ''}">
-                    <span class="material-symbols-outlined">${isSelected ? 'check_circle' : 'radio_button_unchecked'}</span>
+                <img src="${outfit.imageUrl}" alt="${escapeHtml(outfit.name)}" class="ao-card-img" loading="lazy" referrerpolicy="no-referrer">
+                
+                <div class="ao-badges-container">
+                    ${badgesHtml}
                 </div>
-                <button class="ao-fav-btn ${isFav ? 'ao-fav-btn--active' : ''}" title="${isFav ? 'Unfavorite' : 'Favorite'}">
+
+                <button class="ao-fav-btn ${isFav ? 'ao-fav-btn--active' : ''}" title="${isFav ? 'Bỏ Yêu thích' : 'Yêu thích'}" data-action="favorite">
                     <span class="material-symbols-outlined">${isFav ? 'favorite' : 'favorite_border'}</span>
                 </button>
-                <button class="ao-del-btn" title="${t('delete') || 'Delete'}">
-                    <span class="material-symbols-outlined">delete</span>
-                </button>
+
+                <div class="ao-quick-actions">
+                    <button class="ao-qa-btn" title="Thử lại" data-action="retry"><span class="material-symbols-outlined">auto_fix_high</span></button>
+                    <button class="ao-qa-btn" title="Hỏi bạn bè" data-action="share"><span class="material-symbols-outlined">share</span></button>
+                    <button class="ao-qa-btn" title="Tải về" data-action="download"><span class="material-symbols-outlined">download</span></button>
+                    <button class="ao-qa-btn" title="Thêm..." data-action="more"><span class="material-symbols-outlined">more_vert</span></button>
+                </div>
             </div>
             <div class="ao-card-info">
-                <h4 class="ao-card-name">${escapeHtml(outfit.name)}</h4>
-                ${tagsHtml ? `<div class="ao-card-tags">${tagsHtml}</div>` : ''}
+                <div class="ao-card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                    <h4 class="ao-card-name" title="Click để đổi tên" style="cursor:text">${escapeHtml(outfit.name)}</h4>
+                    <div class="ao-item-strip" style="font-size:14px">${emojis}</div>
+                </div>
             </div>
         </div>
     `;
@@ -624,22 +674,25 @@ function handleAllOutfitsLookbook() {
 async function deleteOutfit(id) {
     // Soft-delete — chuyển vào thùng rác
     try {
+        // Find the outfit BEFORE sending delete — need imageUrl for tombstone
+        const deletedOutfit = allOutfitsData.find(o => o.id === id);
+        const deletedImageUrl = deletedOutfit?.imageUrl;
+        const deletedNormalized = deletedImageUrl ? normalizeImageUrl(deletedImageUrl) : null;
+
+        // Pass imageUrl to background so it can ALWAYS persist URL tombstone
+        // (even when the item doesn't exist in background's local cache, e.g. tryon_history items)
         const response = await chrome.runtime.sendMessage({
             type: 'DELETE_OUTFIT',
-            data: { id }
+            data: { id, imageUrl: deletedImageUrl }
         });
 
         if (response?.success) {
-            // Find the outfit before removing — need imageUrl for filtering state.results
-            const deletedOutfit = allOutfitsData.find(o => o.id === id);
             allOutfitsData = allOutfitsData.filter(o => o.id !== id);
             allOutfitsSelectedIds = allOutfitsSelectedIds.filter(sid => sid !== id);
 
             // Remove from state.results by both id AND imageUrl
             // to prevent "resurrection" from tryon_history merge
             if (state.results) {
-                const deletedImageUrl = deletedOutfit?.imageUrl;
-                const deletedNormalized = deletedImageUrl ? normalizeImageUrl(deletedImageUrl) : null;
                 state.results = state.results.filter(r => {
                     if (String(r.id) === id) return false;
                     if (deletedNormalized && r.imageUrl && normalizeImageUrl(r.imageUrl) === deletedNormalized) return false;
@@ -649,8 +702,45 @@ async function deleteOutfit(id) {
                 if (window.saveResults) saveResults();
             }
 
+            // ALWAYS persist tombstones (outside state.results check)
+            // This prevents resurrection from tryon_history on reload
+            try {
+                const store = await chrome.storage.local.get([
+                    'fitly_deleted_outfit_ids',
+                    'fitly_deleted_outfit_urls'
+                ]);
+                // ID tombstone
+                const ids = new Set(store.fitly_deleted_outfit_ids || []);
+                ids.add(String(id));
+                const idArr = [...ids].slice(-200);
+
+                // URL tombstone
+                const urls = new Set(store.fitly_deleted_outfit_urls || []);
+                if (deletedNormalized) urls.add(deletedNormalized);
+                const urlArr = [...urls].slice(-200);
+
+                await chrome.storage.local.set({
+                    'fitly_deleted_outfit_ids': idArr,
+                    'fitly_deleted_outfit_urls': urlArr
+                });
+            } catch (_) { /* ignore storage error */ }
+
+
             renderAllOutfitsGrid();
             updateAllOutfitsBottomBar();
+
+            // Sync other UI components: outfit history list + gallery thumbnails
+            if (window.renderCreatedOutfitsList) renderCreatedOutfitsList();
+            if (window.renderResultThumbnails) renderResultThumbnails();
+
+            // Hide inline result if currently viewing the deleted outfit
+            if (state.currentResultId && String(state.currentResultId) === id) {
+                const inlineSection = document.getElementById('inline-result-section');
+                if (inlineSection && !inlineSection.classList.contains('hidden')) {
+                    inlineSection.classList.add('hidden');
+                }
+            }
+
             showToast(t('all_outfits.moved_to_trash') || 'Đã chuyển vào thùng rác', 'success');
         } else {
             throw new Error(response?.error || 'Unknown error');
@@ -669,8 +759,26 @@ async function restoreOutfit(id) {
         });
 
         if (response?.success) {
+            // Capture outfit data BEFORE filtering it out (for tombstone cleanup)
+            const restoredOutfit = allOutfitsDeletedData.find(o => o.id === id);
             allOutfitsDeletedData = allOutfitsDeletedData.filter(o => o.id !== id);
+
+            // Remove URL tombstone so restored outfit re-appears in merge
+            try {
+                const restoredUrl = restoredOutfit?.imageUrl ? normalizeImageUrl(restoredOutfit.imageUrl) : null;
+                if (restoredUrl) {
+                    const store = await chrome.storage.local.get(['fitly_deleted_outfit_urls', 'fitly_deleted_outfit_ids']);
+                    const urls = (store.fitly_deleted_outfit_urls || []).filter(u => u !== restoredUrl);
+                    const ids = (store.fitly_deleted_outfit_ids || []).filter(i => i !== id);
+                    await chrome.storage.local.set({ fitly_deleted_outfit_urls: urls, fitly_deleted_outfit_ids: ids });
+                }
+            } catch (_) { /* ignore */ }
+
             renderAllOutfitsGrid();
+
+            // Sync outfit history list — restored outfit should appear again
+            if (window.renderCreatedOutfitsList) renderCreatedOutfitsList();
+
             showToast(t('all_outfits.restored') || 'Đã khôi phục outfit', 'success');
         } else {
             throw new Error(response?.error || 'Unknown error');
@@ -695,6 +803,10 @@ async function permanentDeleteOutfit(id) {
         if (response?.success) {
             allOutfitsDeletedData = allOutfitsDeletedData.filter(o => o.id !== id);
             renderAllOutfitsGrid();
+
+            // Sync gallery thumbnails in case item was still referenced
+            if (window.renderResultThumbnails) renderResultThumbnails();
+
             showToast(t('all_outfits.permanently_deleted') || 'Đã xoá vĩnh viễn', 'success');
         } else {
             throw new Error(response?.error || 'Unknown error');
@@ -710,28 +822,6 @@ async function permanentDeleteOutfit(id) {
 // ==========================================
 
 function setupAllOutfitsEvents() {
-    // Close button
-    document.getElementById('ao-close-btn')?.addEventListener('click', closeAllOutfits);
-
-    // Search toggle
-    document.getElementById('ao-search-btn')?.addEventListener('click', toggleAllOutfitsSearch);
-
-    // Search input
-    const searchInput = document.getElementById('ao-search-input');
-    if (searchInput) {
-        searchInput.addEventListener('input', (e) => {
-            allOutfitsSearchQuery = e.target.value;
-            renderAllOutfitsGrid();
-        });
-    }
-
-    // Tabs
-    document.querySelectorAll('#all-outfits-section .ao-tab').forEach(tab => {
-        tab.addEventListener('click', () => {
-            switchAllOutfitsTab(tab.dataset.tab);
-        });
-    });
-
     // Compare button
     document.getElementById('ao-compare-btn')?.addEventListener('click', handleAllOutfitsCompare);
 
@@ -749,6 +839,7 @@ setupAllOutfitsEvents();
 // ==========================================
 window.openAllOutfits = openAllOutfits;
 window.closeAllOutfits = closeAllOutfits;
+window.initOutfitsView = initOutfitsView;
 window.toggleOutfitSelect = toggleOutfitSelect;
 window.switchAllOutfitsTab = switchAllOutfitsTab;
 window.toggleAllOutfitsSearch = toggleAllOutfitsSearch;
@@ -757,3 +848,143 @@ window.handleAllOutfitsLookbook = handleAllOutfitsLookbook;
 window.deleteOutfit = deleteOutfit;
 window.restoreOutfit = restoreOutfit;
 window.permanentDeleteOutfit = permanentDeleteOutfit;
+window.loadAllOutfitsData = loadAllOutfitsData;
+function updateAoStatsBar() {
+    const elAll = document.getElementById('stat-all-count');
+    const elFav = document.getElementById('stat-fav-count');
+    const elShared = document.getElementById('stat-shared-count');
+    const elWeek = document.getElementById('stat-week-count');
+    
+    if (elAll) elAll.textContent = allOutfitsData.length;
+    if (elFav) elFav.textContent = allOutfitsData.filter(o => allOutfitsFavoriteIds.includes(o.id)).length;
+    if (elShared) elShared.textContent = allOutfitsData.filter(o => o.isShared).length;
+    
+    const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    if (elWeek) elWeek.textContent = allOutfitsData.filter(o => o.timestamp >= oneWeekAgo).length;
+}
+
+// ==========================================
+// CONTEXT MENU LOGIC
+// ==========================================
+
+let currentCtxOutfitId = null;
+
+function showOutfitContextMenu(e, id) {
+    currentCtxOutfitId = id;
+    let menu = document.getElementById('ao-context-menu');
+    
+    if (!menu) {
+        menu = document.createElement('div');
+        menu.id = 'ao-context-menu';
+        menu.className = 'ao-ctx-menu hidden';
+        menu.innerHTML = `
+            <div class="ao-ctx-item" data-action="edit"><span class="material-symbols-outlined">edit</span> Chỉnh sửa</div>
+            <div class="ao-ctx-item danger" data-action="delete"><span class="material-symbols-outlined">delete</span> Chuyển vào thùng rác</div>
+        `;
+        document.body.appendChild(menu);
+
+        menu.addEventListener('click', (ev) => {
+            const item = ev.target.closest('.ao-ctx-item');
+            if (!item || !currentCtxOutfitId) return;
+            const action = item.dataset.action;
+            handleCtxMenuAction(action, currentCtxOutfitId);
+            hideContextMenu();
+        });
+    }
+
+    // Menu simplified — no dynamic state needed
+
+    menu.classList.remove('hidden');
+    const x = e.clientX;
+    const y = e.clientY;
+    menu.style.left = `${x}px`;
+    menu.style.top = `${y}px`;
+
+    const rect = menu.getBoundingClientRect();
+    if (x + rect.width > window.innerWidth) menu.style.left = `${window.innerWidth - rect.width - 10}px`;
+    if (y + rect.height > window.innerHeight) menu.style.top = `${window.innerHeight - rect.height - 10}px`;
+}
+
+function hideContextMenu() {
+    const menu = document.getElementById('ao-context-menu');
+    if (menu) menu.classList.add('hidden');
+    currentCtxOutfitId = null;
+}
+
+document.addEventListener('click', hideContextMenu);
+document.addEventListener('scroll', hideContextMenu, true);
+
+function handleCtxMenuAction(action, id) {
+    const outfit = allOutfitsData.find(o => o.id === id);
+    if (!outfit) return;
+
+    switch (action) {
+        case 'edit':
+            if (window.openOutfitDetail) openOutfitDetail(outfit);
+            break;
+        case 'delete':
+            deleteOutfit(id);
+            break;
+    }
+}
+
+window.showOutfitContextMenu = showOutfitContextMenu;
+window.renderAllOutfitsGrid = renderAllOutfitsGrid;
+window.patchAllOutfitRecord = function patchAllOutfitRecord(id, patch = {}) {
+    const target = allOutfitsData.find(outfit => outfit.id === String(id));
+    if (!target) return;
+    Object.assign(target, patch);
+    renderAllOutfitsGrid();
+};
+
+// ==========================================
+// MULTI-SELECT MODE
+// ==========================================
+
+function toggleMultiSelectMode() {
+    isMultiSelectMode = !isMultiSelectMode;
+    allOutfitsSelectedIds = [];
+    
+    const btn = document.getElementById('ao-multiselect-btn');
+    const bulkBar = document.getElementById('ao-bulk-bar');
+    
+    if (btn) btn.classList.toggle('active', isMultiSelectMode);
+    if (bulkBar) {
+        if (isMultiSelectMode) bulkBar.classList.remove('hidden');
+        else bulkBar.classList.add('hidden');
+    }
+    
+    renderAllOutfitsGrid();
+    updateBulkBar();
+}
+
+function updateBulkBar() {
+    const countEl = document.getElementById('ao-bulk-count');
+    if (countEl) countEl.textContent = `${allOutfitsSelectedIds.length} đã chọn`;
+}
+
+// Init multi-select button
+document.addEventListener('DOMContentLoaded', () => {
+    const toggleBtn = document.getElementById('ao-multiselect-btn');
+    if (toggleBtn) {
+        toggleBtn.addEventListener('click', toggleMultiSelectMode);
+    }
+
+    // Bulk action buttons
+    document.querySelectorAll('.ao-bulk-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const action = btn.dataset.bulk;
+            if (allOutfitsSelectedIds.length === 0) return;
+            
+            if (action === 'compare') {
+                handleAllOutfitsCompare();
+            } else if (action === 'delete') {
+                allOutfitsSelectedIds.forEach(id => deleteOutfit(id));
+                allOutfitsSelectedIds = [];
+                updateBulkBar();
+            }
+        });
+    });
+});
+
+window.toggleMultiSelectMode = toggleMultiSelectMode;

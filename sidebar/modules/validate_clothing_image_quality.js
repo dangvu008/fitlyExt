@@ -318,7 +318,7 @@ async function deepValidateBeforeTryOn(items, options = {}) {
         });
     }
 
-    // STEP 2c: Detect on-model items for transfer mode choice
+    // STEP 2c: Detect on-model items for full_outfit transfer option
     const onModelItems = items.filter(i =>
         i.imageType === 'worn' || i.imageType === 'lifestyle' ||
         allWarnings.some(w => w.item === i && w.warnings.some(ww => ww.type === 'on_model_image'))
@@ -326,7 +326,7 @@ async function deepValidateBeforeTryOn(items, options = {}) {
     const hasOnModelItems = onModelItems.length > 0 && !onModelItems[0].transferMode;
 
     // STEP 3: Always show unified confirmation dialog
-    // Includes: gem cost + quality warnings (if any) + transfer mode (if on-model)
+    // Includes: gem cost + quality warnings (if any) + try-on mode (overlay/replace + full_outfit if on-model)
     const gemCost = options.gemCost || 1;
     const currentBalance = options.currentBalance || 0;
 
@@ -724,10 +724,31 @@ function showImageQualityWarning(warnings, imageUrl) {
     const medWarnings = warnings.filter(w => w.severity === 'medium');
     const isHigh = highWarnings.length > 0;
 
+    // Check if crop is relevant for this set of warnings
+    const needsCropOption = warnings.some(w =>
+        w.type === 'multiple_people' || w.type === 'has_text_overlay' || w.type === 'on_model_image'
+    );
+
     const banner = document.createElement('div');
     banner.className = `image-quality-warning ${isHigh ? 'severity-high' : 'severity-medium'}`;
 
     const messagesHtml = warnings.map(w => `<span class="qw-item">${w.message}</span>`).join('');
+
+    // Build crop button HTML if relevant
+    const cropBtnHtml = needsCropOption
+        ? `<button class="qw-crop-btn" title="${t('image_crop.crop_hint') || '✂️ Cắt vùng ảnh'}" style="
+            background: linear-gradient(135deg, #6B9DFC, #5B8DEE);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            padding: 4px 10px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: transform 0.15s, box-shadow 0.15s;
+          ">${t('image_crop.crop_hint') || '✂️ Cắt vùng ảnh'}</button>`
+        : '';
 
     banner.innerHTML = `
         <div class="qw-content">
@@ -735,12 +756,43 @@ function showImageQualityWarning(warnings, imageUrl) {
             <div class="qw-messages">${messagesHtml}</div>
         </div>
         <div class="qw-actions">
+            ${cropBtnHtml}
             <button class="qw-dismiss-btn" title="${t('quality_warning.false_positive') || 'Lọc sai? Bỏ qua'}">
                 ${t('quality_warning.ignore') || 'Bỏ qua'}
             </button>
             <button class="qw-close-btn" title="${t('close') || 'Đóng'}">×</button>
         </div>
     `;
+
+    // Event: crop button → open crop modal
+    const cropBtn = banner.querySelector('.qw-crop-btn');
+    if (cropBtn) {
+        cropBtn.addEventListener('click', async () => {
+            if (!window.showImageCropModal) return;
+
+            const result = await showImageCropModal(imageUrl);
+
+            if (result.action === 'confirm' && result.croppedDataUrl) {
+                // Replace the image in selectedItems & state
+                const itemIdx = state.selectedItems.findIndex(i => i.imageUrl === imageUrl);
+                if (itemIdx > -1) {
+                    state.selectedItems[itemIdx].imageUrl = result.croppedDataUrl;
+                    state.selectedItems[itemIdx].sourceType = 'cropped';
+                }
+                if (state.clothingImage === imageUrl) {
+                    state.clothingImage = result.croppedDataUrl;
+                }
+                banner.remove();
+                if (window.updateUI) updateUI();
+                if (window.renderClothingHistory) renderClothingHistory();
+                showToast(t('image_crop.crop_applied') || '✅ Đã cắt vùng ảnh thành công!', 'success');
+            } else if (result.action === 'full') {
+                // User chose to use full image — just dismiss the warning
+                banner.remove();
+            }
+            // action === 'cancel' → do nothing, keep banner
+        });
+    }
 
     // Event: dismiss (mark URL as false positive)
     banner.querySelector('.qw-dismiss-btn').addEventListener('click', () => {
@@ -787,7 +839,18 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
     const remainingBalance = currentBalance - gemCost;
     const isLowBalance = remainingBalance <= 2;
     const hasWarnings = allWarnings.length > 0;
-    const hasOnModel = onModelItems && onModelItems.length > 0;
+    const hasExplicitFullOutfit = items.some(item =>
+        (item.transferMode || item.transfer_mode) === 'full_outfit'
+    );
+    const shouldPromoteOnModelToOutfit = !hasExplicitFullOutfit && items.length === 1 && (onModelItems?.length || 0) > 0;
+    const modeProbeItems = items.map(item => ({ ...item }));
+    if (shouldPromoteOnModelToOutfit && modeProbeItems[0]) {
+        modeProbeItems[0].transferMode = 'full_outfit';
+    }
+    const fallbackMode = (hasExplicitFullOutfit || shouldPromoteOnModelToOutfit) ? 'copy_outfit' : 'style_items';
+    const activeTryOnMode = typeof window.resolveTryOnModeForSelection === 'function'
+        ? window.resolveTryOnModeForSelection(modeProbeItems)
+        : fallbackMode;
 
     // Build warnings HTML
     let warningsHtml = '';
@@ -807,26 +870,18 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
         `;
     }
 
-    // Build transfer mode HTML
-    let transferHtml = '';
-    if (hasOnModel) {
-        const catLabel = (typeof getCategoryLabel === 'function')
-            ? getCategoryLabel(onModelItems[0].category)
-            : onModelItems[0].category;
-        transferHtml = `
-            <div style="background:rgba(141,110,99,0.08);border-radius:10px;padding:10px 12px;margin-top:8px">
-                <div style="font-size:11px;font-weight:600;color:#8d6e63;margin-bottom:6px">📸 ${t('quality_warning.outfit_transfer_title') || 'Ảnh có người mặc đồ'}</div>
-                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:4px 0;font-size:12px;color:var(--color-foreground,#4a4a4a)">
-                    <input type="radio" name="transfer_mode" value="full_outfit" style="accent-color:#8d6e63" />
-                    ${t('quality_warning.outfit_transfer_full') || '🔄 Chuyển toàn bộ outfit'}
-                </label>
-                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:4px 0;font-size:12px;color:var(--color-foreground,#4a4a4a)">
-                    <input type="radio" name="transfer_mode" value="single_item" checked style="accent-color:#8d6e63" />
-                    ${t('quality_warning.outfit_transfer_single', { category: catLabel }) || '👕 Chỉ lấy 1 món'}
-                </label>
+    const transferHtml = `
+        <div style="background:rgba(141,110,99,0.08);border-radius:10px;padding:10px 12px;margin-top:8px">
+            <div style="font-size:11px;font-weight:600;color:#8d6e63;margin-bottom:6px">👕 ${t('tryon_mode_title') || 'Chế độ thử đồ'}</div>
+            <div style="font-size:12px;color:var(--color-foreground,#4a4a4a);line-height:1.45">
+                ${activeTryOnMode === 'copy_outfit'
+                    ? (t('quality_warning.outfit_transfer_full') || '📸 Ảnh tham chiếu dạng outfit: dùng flow copy outfit toàn bộ')
+                    : (state.mixMatchMode
+                        ? (t('mix_match_on') || 'Phối đồ') + ' - dùng flow chọn từng món cho toàn bộ items'
+                        : (t('mix_match_off') || 'Item đơn') + ' - dùng flow thay từng món (giống bản web)')}
             </div>
-        `;
-    }
+        </div>
+    `;
 
     const overlay = document.createElement('div');
     overlay.className = 'unified-tryon-dialog fitly-confirm-backdrop';
@@ -866,12 +921,14 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
     }
 
     overlay.querySelector('[data-action="proceed"]').addEventListener('click', () => {
-        // Apply transfer mode choice if on-model items exist
-        if (hasOnModel) {
-            const selected = overlay.querySelector('input[name="transfer_mode"]:checked');
-            const mode = selected?.value || 'single_item';
-            onModelItems.forEach(item => { item.transferMode = mode; });
-        }
+        const outfitTargetItem = items.find(item => onModelItems?.includes(item)) || items[0];
+        items.forEach(item => {
+            if (activeTryOnMode === 'copy_outfit') {
+                item.transferMode = item === outfitTargetItem ? 'full_outfit' : 'single_item';
+            } else {
+                item.transferMode = 'single_item';
+            }
+        });
         // Dismiss all quality warning URLs
         allWarnings.forEach(w => {
             if (w.item?.imageUrl) state._dismissedQualityWarnings.add(w.item.imageUrl);

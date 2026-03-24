@@ -9,7 +9,7 @@
  */
 
 import { supabase } from '../extension/config.js';
-import { isDemoMode, getAuthToken, refreshAuthToken } from './auth_state_manager.js';
+import { isDemoMode, getAuthToken, refreshAuthToken, forceRefreshToken } from './auth_state_manager.js';
 import { demoState, SUPABASE_AUTH_KEY, SUPABASE_AUTH_URL as SUPABASE_URL } from './ENVIRONMENT_CONFIG.js';
 import { isGuestMode } from './auth_handlers.js';
 
@@ -18,7 +18,16 @@ import { isGuestMode } from './auth_handlers.js';
  * Input:  token (JWT string), imageUrl, editRequest
  * Output: Response object từ Edge Function
  */
-async function callEditEdge(token, imageUrl, editRequest) {
+async function callEditEdge(token, imageUrl, editRequest, referenceImageUrl = null) {
+    const payload = {
+        model_image: imageUrl,
+        edit_mode: true,
+        edit_prompt: editRequest.trim(),
+    };
+    // Send original model photo as reference for face identity preservation
+    if (referenceImageUrl) {
+        payload.reference_image = referenceImageUrl;
+    }
     return fetch(`${SUPABASE_URL}/functions/v1/process-tryon`, {
         method: 'POST',
         headers: {
@@ -26,22 +35,50 @@ async function callEditEdge(token, imageUrl, editRequest) {
             'apikey': SUPABASE_AUTH_KEY,
             'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-            model_image: imageUrl,
-            edit_mode: true,
-            edit_prompt: editRequest.trim(),
-        }),
+        body: JSON.stringify(payload),
     });
 }
 
 export async function handleEditImage(data) {
-    const { imageUrl, editRequest } = data || {};
+    const { imageUrl, editRequest, modelUrl } = data || {};
 
     if (!imageUrl) return { success: false, error: 'Thiếu ảnh gốc để chỉnh sửa' };
     if (!editRequest || editRequest.trim().length === 0) return { success: false, error: 'Vui lòng nhập yêu cầu chỉnh sửa' };
 
+    // modelUrl = original person's photo for face identity preservation (optional, backward-compatible)
+    const referenceImageUrl = modelUrl || null;
+
     const guestMode = await isGuestMode();
-    const demoMode = await isDemoMode();
+    let demoMode = await isDemoMode();
+
+    // CRITICAL FIX: isDemoMode() có thể false-positive khi SW restart.
+    // Thử forceRefreshToken() rescue trước khi kết luận AUTH_EXPIRED.
+    if (demoMode && !guestMode) {
+        const userData = await chrome.storage.local.get('user');
+        if (userData.user) {
+            console.warn('[Fitly] Edit: isDemoMode=true BUT user exists → attempting rescue...');
+            try {
+                const rescuedToken = await forceRefreshToken(true);
+                if (rescuedToken) {
+                    console.log('[Fitly] Edit: ✅ forceRefreshToken rescue succeeded');
+                    demoMode = false;
+                } else {
+                    return {
+                        success: false,
+                        error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+                        errorCode: 'AUTH_EXPIRED'
+                    };
+                }
+            } catch (rescueErr) {
+                console.error('[Fitly] Edit: forceRefreshToken rescue failed:', rescueErr);
+                return {
+                    success: false,
+                    error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+                    errorCode: 'AUTH_EXPIRED'
+                };
+            }
+        }
+    }
 
     // Demo / Guest mode: mock response sau 1.5-2.5s
     if (demoMode || guestMode) {
@@ -81,13 +118,13 @@ export async function handleEditImage(data) {
         }
 
         // STEP 2: Gọi Edge Function
-        const response = await callEditEdge(accessToken, imageUrl, editRequest);
+        const response = await callEditEdge(accessToken, imageUrl, editRequest, referenceImageUrl);
 
         // STEP 3: Nếu 401/403 → thử refresh token và retry
         if (response.status === 401 || response.status === 403) {
             const newToken = await refreshAuthToken();
             if (newToken) {
-                const retryResp = await callEditEdge(newToken, imageUrl, editRequest);
+                const retryResp = await callEditEdge(newToken, imageUrl, editRequest, referenceImageUrl);
                 if (retryResp.ok) {
                     const retryResult = await retryResp.json();
                     if (retryResult.gems_remaining !== undefined) {

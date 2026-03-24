@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fitly Try-On Tester — Replicate API</title>
+    <!-- ⚠️ PHẢI chạy qua proxy: node tests/tryon_proxy.mjs → mở http://localhost:8787 -->
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Inter', system-ui, sans-serif; background: #0a0a0f; color: #e0e0e0; min-height: 100vh; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+        h1 { font-size: 24px; margin-bottom: 20px; background: linear-gradient(135deg, #6366f1, #a855f7); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .config-row { display: flex; gap: 12px; margin-bottom: 16px; align-items: center; flex-wrap: wrap; }
+        .config-row label { font-size: 13px; color: #888; min-width: 80px; }
+        .config-row input { flex: 1; padding: 8px 12px; background: #1a1a2e; border: 1px solid #333; border-radius: 8px; color: #fff; font-size: 14px; min-width: 200px; }
+        .config-row .model-info { font-size: 12px; color: #6366f1; }
+        .images-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin: 20px 0; }
+        .image-box { background: #111; border: 2px dashed #333; border-radius: 12px; min-height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; position: relative; overflow: hidden; transition: border-color 0.3s; }
+        .image-box:hover { border-color: #6366f1; }
+        .image-box.has-image { border-style: solid; border-color: #333; }
+        .image-box img { max-width: 100%; max-height: 400px; object-fit: contain; }
+        .image-box .label { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.7); padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; z-index: 2; }
+        .image-box .label.person { color: #34d399; }
+        .image-box .label.clothing { color: #f97316; }
+        .image-box .label.result { color: #6366f1; }
+        .image-box .placeholder { color: #555; font-size: 14px; text-align: center; padding: 20px; }
+        .image-box input[type="file"] { display: none; }
+        .btn { padding: 12px 32px; border: none; border-radius: 10px; font-size: 16px; font-weight: 600; cursor: pointer; transition: all 0.3s; }
+        .btn-primary { background: linear-gradient(135deg, #6366f1, #a855f7); color: #fff; }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(99,102,241,0.3); }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+        .actions { display: flex; gap: 12px; justify-content: center; margin: 20px 0; }
+        .status { background: #1a1a2e; border-radius: 10px; padding: 16px; margin: 16px 0; font-family: monospace; font-size: 13px; max-height: 250px; overflow-y: auto; white-space: pre-wrap; }
+        .score-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0; }
+        .score-card { background: #1a1a2e; border-radius: 10px; padding: 12px; text-align: center; }
+        .score-card .value { font-size: 28px; font-weight: 700; margin: 8px 0; }
+        .score-card .lbl { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.5px; }
+        .score-card.good .value { color: #34d399; }
+        .score-card.mid .value { color: #fbbf24; }
+        .score-card.bad .value { color: #f87171; }
+        .spinner { display: none; width: 32px; height: 32px; border: 3px solid #333; border-top: 3px solid #6366f1; border-radius: 50%; animation: spin 1s linear infinite; margin: 8px auto; }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+        details { margin: 16px 0; }
+        details summary { cursor: pointer; color: #6366f1; font-size: 14px; }
+        .prompt-display { background: #1a1a2e; border-radius: 10px; padding: 16px; margin: 16px 0; font-size: 12px; max-height: 150px; overflow-y: auto; white-space: pre-wrap; color: #888; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🧪 Fitly Try-On Tester — Replicate API</h1>
+
+    <div class="config-row">
+        <label>Replicate Key:</label>
+        <input type="password" id="apiKey" placeholder="r8_..." value="">
+        <span class="model-info">Model: google/gemini-2.5-flash-image (via Replicate)</span>
+    </div>
+
+    <div class="images-grid">
+        <div class="image-box" id="clothingBox" onclick="document.getElementById('clothingInput').click()">
+            <span class="label clothing">IMAGE_A — Quần áo</span>
+            <div class="placeholder" id="clothingPlaceholder">📸 Click để chọn ảnh quần áo</div>
+            <img id="clothingPreview" style="display:none;">
+            <input type="file" id="clothingInput" accept="image/*">
+        </div>
+        <div class="image-box" id="personBox" onclick="document.getElementById('personInput').click()">
+            <span class="label person">IMAGE_B — Người</span>
+            <div class="placeholder" id="personPlaceholder">📸 Click để chọn ảnh người</div>
+            <img id="personPreview" style="display:none;">
+            <input type="file" id="personInput" accept="image/*">
+        </div>
+        <div class="image-box" id="resultBox">
+            <span class="label result">KẾT QUẢ</span>
+            <div class="placeholder" id="resultPlaceholder">⏳ Chờ xử lý...</div>
+            <img id="resultPreview" style="display:none;">
+            <div class="spinner" id="spinner"></div>
+        </div>
+    </div>
+
+    <div class="actions">
+        <button class="btn btn-primary" id="runBtn" onclick="runTryOn()" disabled>🚀 Chạy Try-On</button>
+    </div>
+
+    <div class="status" id="statusLog">Sẵn sàng. Chọn 2 ảnh và nhấn "Chạy Try-On".</div>
+
+    <div id="scoreSection" style="display:none;">
+        <h2 style="font-size:18px; margin:20px 0 12px;">📊 Đánh giá chất lượng</h2>
+        <div class="score-grid" id="scoreGrid"></div>
+        <div class="status" id="evaluationLog"></div>
+    </div>
+
+    <details>
+        <summary>📝 Xem prompt đang sử dụng</summary>
+        <div class="prompt-display" id="promptDisplay"></div>
+    </details>
+</div>
+
+<script>
+// ─── Globals ──────────────────────────────────────────────────────
+let clothingDataUrl = null, clothingMime = null;
+let personDataUrl = null, personMime = null;
+const REPLICATE_MODEL = 'google/gemini-2.5-flash-image';
+// Proxy base — route through local proxy to bypass CORS
+// Run: node tests/tryon_proxy.mjs → open http://localhost:8787
+const API_BASE = '/api/replicate';
+
+// ─── File inputs ──────────────────────────────────────────────────
+document.getElementById('clothingInput').addEventListener('change', (e) => loadImage(e.target.files[0], 'clothing'));
+document.getElementById('personInput').addEventListener('change', (e) => loadImage(e.target.files[0], 'person'));
+
+function loadImage(file, type) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        const dataUrl = e.target.result;
+        const mime = file.type || 'image/jpeg';
+        if (type === 'clothing') {
+            clothingDataUrl = dataUrl; clothingMime = mime;
+            document.getElementById('clothingPreview').src = dataUrl;
+            document.getElementById('clothingPreview').style.display = 'block';
+            document.getElementById('clothingPlaceholder').style.display = 'none';
+            document.getElementById('clothingBox').classList.add('has-image');
+        } else {
+            personDataUrl = dataUrl; personMime = mime;
+            document.getElementById('personPreview').src = dataUrl;
+            document.getElementById('personPreview').style.display = 'block';
+            document.getElementById('personPlaceholder').style.display = 'none';
+            document.getElementById('personBox').classList.add('has-image');
+        }
+        checkReady();
+    };
+    reader.readAsDataURL(file);
+}
+
+function checkReady() {
+    document.getElementById('runBtn').disabled = !(clothingDataUrl && personDataUrl);
+}
+
+function addLog(msg) {
+    const log = document.getElementById('statusLog');
+    log.textContent += `\n[${new Date().toLocaleTimeString()}] ${msg}`;
+    log.scrollTop = log.scrollHeight;
+}
+
+// ─── Prompt (v2 — improved with PromptBuilder blocks) ────────────
+const TRYON_PROMPT = `TASK: Virtual Try-On — Dress the person in IMAGE_B with garment(s) from IMAGE_A.
+You receive TWO images:
+  IMAGE_A (FIRST image) = Clothing product image
+  IMAGE_B (SECOND image) = The real person's photo
+
+🔴 ABSOLUTE RULES (Tier 1 — SACRED, NEVER VIOLATE):
+
+1. IDENTITY PRESERVATION — FACE ANCHORING TECHNIQUE:
+   The output person MUST be the EXACT person from IMAGE_B. Follow this 6-step anchoring process:
+   Step 1: IDENTIFY the visible face region in IMAGE_B — from eyebrows to chin.
+   Step 2: EXTRACT these EXACT facial landmarks from IMAGE_B: eye shape (round/almond/monolid/hooded), iris color, nose bridge width, lip curvature, jaw contour, cheekbone structure, skin tone and texture, any moles/freckles/beauty marks, facial hair style.
+   Step 3: PIXEL-BY-PIXEL COPY these landmarks into the output face. The person MUST be pixel-identical: same eyes, nose, mouth, jawline, expression, skin tone.
+   Step 4: COMPONENT SYNC: If IMAGE_B person wears headwear (hat/helmet/cap), it must also remain identical — same shape, color, markings, chin strap.
+   Step 5: MENTAL ZOOM VERIFICATION: Before outputting, mentally zoom in on the face — compare eye shape and jawline with IMAGE_B.
+   Step 6: If ANY facial feature differs from IMAGE_B → REDO until it matches.
+   If in doubt: PRIORITIZE face accuracy OVER clothing accuracy.
+
+2. EYE PRESERVATION PROTOCOL (prevents the #1 identity-change indicator):
+   MEASURE from IMAGE_B: inter-pupil distance, eye opening height, inner/outer canthal angles, eyebrow-to-upper-eyelid gap.
+   The output eyes MUST have IDENTICAL: eye shape, iris color and size ratio, pupil size, eyelid crease depth, under-eye texture (bags/wrinkles — do NOT smooth), eyebrow shape/thickness/arch.
+   DOUBLE-CHECK: Place a mental ruler across both eyes — does the inter-pupil distance match? Does each eye have the same vertical opening? If NO → face was altered → REDO.
+
+3. ETHNICITY LOCK:
+   The output person MUST have the SAME ethnicity/race as IMAGE_B.
+   If IMAGE_B shows an Asian person → output MUST be Asian.
+   Do NOT change ethnicity under ANY circumstances — this is as critical as face preservation.
+
+4. GARMENT FIDELITY:
+   Preserve EXACT colors, patterns, pattern scale, silhouette, fabric texture, and construction details (buttons, zippers, pockets, seams) from IMAGE_A.
+   FABRIC ANTI-HALLUCINATION: Do NOT substitute materials — if IMAGE_A shows smooth polyester, output smooth polyester NOT denim.
+
+5. OUTPUT FORMAT:
+   Output EXACTLY ONE clean photo. No collage, no side-by-side, no text, no labels, no watermarks.
+
+🟡 ENVIRONMENT (Tier 2):
+
+6. BACKGROUND ABSOLUTE LOCK:
+   The background from IMAGE_B MUST appear EXACTLY as-is — same walls, floor, objects, lighting, colors.
+   Do NOT move person to a studio. Do NOT simplify the background. Do NOT idealize the setting.
+
+7. POSE & BODY LOCK:
+   Body proportions, posture, standing angle, arm position — ALL must match IMAGE_B exactly. Do NOT adopt the pose from IMAGE_A.
+
+🟢 GARMENT RULES (Tier 3):
+
+8. GARMENT EXTRACTION — CRITICAL:
+   If IMAGE_A shows a model wearing the clothes:
+   a) Extract ONLY the clothing garments from IMAGE_A.
+   b) COMPLETELY DISCARD the IMAGE_A model's: face, body shape, pose, skin, hair.
+   c) Do NOT transfer ANY accessories from IMAGE_A model: NO sunglasses, NO watches, NO jewelry, NO bags, NO shoes, NO hats, NO belts — UNLESS the user specifically provided those items.
+   d) VERIFY: Does the output face match IMAGE_B? If it looks like IMAGE_A's model → FAILED → redo.
+
+9. HEADWEAR/ACCESSORIES PRESERVATION (for IMAGE_B):
+   If the person in IMAGE_B is wearing headwear (hardhat, cap, hat, helmet), glasses, jewelry, or other accessories → they MUST remain EXACTLY as in IMAGE_B.
+   These are the person's REAL accessories — they are NOT part of the clothing change.
+   Same shape, same color, same brand markings, same position.
+
+10. COMPLETE REPLACEMENT:
+   FULLY REMOVE IMAGE_B person's existing garments in the clothing zones being replaced.
+   Apply IMAGE_A's clothing. No trace of old garments.
+   If new garment exposes more skin (short-sleeve replacing long-sleeve), reconstruct bare skin naturally.
+
+⚠️ FINAL TRIPLE-CHECK BEFORE OUTPUT:
+   □ Face = IMAGE_B person? (zoom in on eyes, nose, jaw)
+   □ Ethnicity = unchanged?
+   □ Headwear/accessories from IMAGE_B = preserved?
+   □ NO accessories transferred from IMAGE_A model?
+   □ Clothing = IMAGE_A garment?
+   □ Background = IMAGE_B environment?
+   □ Pose = IMAGE_B pose?
+   If ANY check fails → REDO.
+
+Output a single photorealistic image.`;
+
+document.getElementById('promptDisplay').textContent = TRYON_PROMPT;
+
+// ─── Replicate API Call ──────────────────────────────────────────
+async function runTryOn() {
+    const apiKey = document.getElementById('apiKey').value;
+    if (!apiKey) { addLog('❌ Nhập API key'); return; }
+    if (!clothingDataUrl || !personDataUrl) { addLog('❌ Chọn cả 2 ảnh'); return; }
+
+    const btn = document.getElementById('runBtn');
+    btn.disabled = true; btn.textContent = '⏳ Đang xử lý...';
+    document.getElementById('spinner').style.display = 'block';
+    document.getElementById('resultPlaceholder').textContent = '⏳ Đang gọi Replicate API...';
+    document.getElementById('resultPreview').style.display = 'none';
+    document.getElementById('scoreSection').style.display = 'none';
+
+    addLog(`🚀 Bắt đầu try-on với model: ${REPLICATE_MODEL}`);
+
+    const startTime = Date.now();
+
+    try {
+        // Step 1: Create prediction
+        addLog('🔄 Tạo prediction trên Replicate...');
+        const createResp = await fetch(`${API_BASE}/models/${REPLICATE_MODEL}/predictions`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${apiKey}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'wait=60',
+            },
+            body: JSON.stringify({
+                input: {
+                    prompt: TRYON_PROMPT,
+                    image_input: [clothingDataUrl, personDataUrl],
+                }
+            })
+        });
+
+        if (!createResp.ok) {
+            const errText = await createResp.text();
+            addLog(`❌ API Error (${createResp.status}): ${errText.substring(0, 400)}`);
+            resetUI(); return;
+        }
+
+        let prediction = await createResp.json();
+        addLog(`📋 Prediction: id=${prediction.id}, status=${prediction.status}`);
+
+        // Step 2: Poll if not done
+        if (prediction.status !== 'succeeded') {
+            addLog('⏳ Đang xử lý... (polling mỗi 3s)');
+            const maxWait = 180000;
+            const pollStart = Date.now();
+            while (Date.now() - pollStart < maxWait) {
+                await new Promise(r => setTimeout(r, 3000));
+                const pollResp = await fetch(`${API_BASE}/predictions/${prediction.id}`, {
+                    headers: { 'Authorization': `Bearer ${apiKey}` }
+                });
+                prediction = await pollResp.json();
+                const elapsed = Math.round((Date.now() - startTime) / 1000);
+                addLog(`⏳ [${elapsed}s] Status: ${prediction.status}`);
+
+                if (prediction.status === 'succeeded') break;
+                if (prediction.status === 'failed' || prediction.status === 'canceled') {
+                    addLog(`❌ Prediction ${prediction.status}: ${prediction.error || 'Unknown'}`);
+                    resetUI(); return;
+                }
+            }
+        }
+
+        const totalTime = Date.now() - startTime;
+
+        // Step 3: Extract result
+        if (prediction.status === 'succeeded' && prediction.output) {
+            const output = prediction.output;
+            // Output can be string (URL) or array of URLs
+            const resultUrl = Array.isArray(output) ? output[0] : output;
+
+            if (typeof resultUrl === 'string' && resultUrl.startsWith('http')) {
+                addLog(`✅ Kết quả! URL: ${resultUrl.substring(0, 80)}...`);
+                document.getElementById('resultPreview').src = resultUrl;
+                document.getElementById('resultPreview').style.display = 'block';
+                document.getElementById('resultPlaceholder').style.display = 'none';
+                document.getElementById('resultBox').classList.add('has-image');
+
+                // Auto-evaluate using Replicate (Gemini Vision)
+                evaluateResult(resultUrl, apiKey);
+            } else {
+                addLog(`⚠️ Output format unexpected: ${JSON.stringify(output).substring(0, 200)}`);
+            }
+        } else {
+            addLog(`⚠️ Không có output. Full response:`);
+            addLog(JSON.stringify(prediction, null, 2).substring(0, 500));
+        }
+
+        addLog(`📊 Tổng thời gian: ${Math.round(totalTime/1000)}s`);
+
+    } catch (err) {
+        addLog(`💥 Error: ${err.message}`);
+    }
+
+    resetUI();
+}
+
+function resetUI() {
+    document.getElementById('runBtn').disabled = false;
+    document.getElementById('runBtn').textContent = '🚀 Chạy Try-On';
+    document.getElementById('spinner').style.display = 'none';
+}
+
+// ─── Auto-Evaluate with Gemini Vision via Replicate ──────────────
+async function evaluateResult(resultUrl, apiKey) {
+    addLog('🔍 Tự động đánh giá chất lượng...');
+    document.getElementById('scoreSection').style.display = 'block';
+
+    const evalPrompt = `You are a quality inspector for virtual try-on images.
+You receive THREE images:
+1. IMAGE_A (clothing product)
+2. IMAGE_B (original person)
+3. RESULT (the try-on output)
+
+Score each dimension from 0-10 and return ONLY valid JSON:
+{
+  "fit_accuracy": { "score": 0, "note": "" },
+  "color_fidelity": { "score": 0, "note": "" },
+  "texture_quality": { "score": 0, "note": "" },
+  "edge_naturalness": { "score": 0, "note": "" },
+  "identity_preservation": { "score": 0, "note": "" },
+  "background_preservation": { "score": 0, "note": "" },
+  "overall_realism": { "score": 0, "note": "" },
+  "overall": 0,
+  "summary": ""
+}`;
+
+    try {
+        const evalResp = await fetch(`${API_BASE}/models/google/gemini-2.5-flash-preview/predictions`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${apiKey}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'wait=30',
+            },
+            body: JSON.stringify({
+                input: {
+                    prompt: evalPrompt,
+                    image_input: [clothingDataUrl, personDataUrl, resultUrl],
+                }
+            })
+        });
+
+        if (!evalResp.ok) { addLog('⚠️ Evaluation API failed'); return; }
+
+        let evalPred = await evalResp.json();
+
+        // Poll if needed
+        if (evalPred.status !== 'succeeded' && evalPred.urls?.get) {
+            const maxWait = 30000;
+            const start = Date.now();
+            while (Date.now() - start < maxWait) {
+                await new Promise(r => setTimeout(r, 2000));
+                const r = await fetch(evalPred.urls.get, { headers: { 'Authorization': `Bearer ${apiKey}` } });
+                evalPred = await r.json();
+                if (evalPred.status === 'succeeded') break;
+                if (evalPred.status === 'failed') { addLog('⚠️ Eval failed'); return; }
+            }
+        }
+
+        const outputText = typeof evalPred.output === 'string' ? evalPred.output : (evalPred.output?.[0] || '');
+        const jsonMatch = outputText.match(/\{[\s\S]*\}/);
+        if (!jsonMatch) { addLog('⚠️ Cannot parse evaluation: ' + outputText.substring(0, 200)); return; }
+
+        const scores = JSON.parse(jsonMatch[0]);
+        displayScores(scores);
+        addLog(`✅ Đánh giá hoàn tất — Overall: ${scores.overall}/10`);
+
+    } catch (err) {
+        addLog(`⚠️ Evaluation error: ${err.message}`);
+    }
+}
+
+function displayScores(scores) {
+    const grid = document.getElementById('scoreGrid');
+    const evalLog = document.getElementById('evaluationLog');
+    grid.innerHTML = '';
+    evalLog.textContent = '';
+
+    const dims = [
+        ['fit_accuracy', '👕 Fit'],
+        ['color_fidelity', '🎨 Color'],
+        ['texture_quality', '🧵 Texture'],
+        ['edge_naturalness', '✂️ Edge'],
+        ['identity_preservation', '👤 Identity'],
+        ['background_preservation', '🖼️ Background'],
+        ['overall_realism', '✨ Realism'],
+        ['overall', '🏆 Overall']
+    ];
+
+    for (const [key, label] of dims) {
+        const val = typeof scores[key] === 'object' ? scores[key].score : scores[key];
+        const note = typeof scores[key] === 'object' ? scores[key].note : '';
+        const cls = val >= 7 ? 'good' : val >= 5 ? 'mid' : 'bad';
+        grid.innerHTML += `<div class="score-card ${cls}"><div class="lbl">${label}</div><div class="value">${val}/10</div></div>`;
+        if (note) evalLog.textContent += `${label}: ${note}\n`;
+    }
+
+    if (scores.summary) evalLog.textContent += `\n📝 ${scores.summary}`;
+}
+</script>
+</body>
+</html>

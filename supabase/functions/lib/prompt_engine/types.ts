@@ -111,6 +111,8 @@ export interface SceneContext {
     isAngledPose: boolean
     isSitting: boolean
     isWearingBulkyClothes: boolean
+    isWearingHeadwear: boolean           // Person (IMAGE_B) wears hat/helmet/cap → face partially obscured
+    clothingModelHasHeadwear: boolean    // Clothing model (IMAGE_A) wears hat/beanie → face swap risk
     isLowQuality: boolean
 
     // Product image context
@@ -180,6 +182,7 @@ export interface PipelineResult {
     status: 'success' | 'need_input' | 'impossible' | 'error'
     warning?: string
     appliedModules?: string[]
+    promptUsed?: string        // Full prompt text sent to AI — for debugging/test UI
     validationScore?: number
     processingTimeMs?: number
 }

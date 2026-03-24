@@ -30,6 +30,7 @@ async function loadUserModels() {
                 id: m.id,
                 imageUrl: m.url || m.imageUrl,
                 url: m.url || m.imageUrl,
+                isPublic: !!m.isPublic,
                 createdAt: m.createdAt || m.created_at || m.timestamp || Date.now()
             }));
 
@@ -54,10 +55,25 @@ async function loadUserModels() {
 
             console.log('[ModelLoad] state.defaultModelId =', state.defaultModelId);
 
-            // STEP 1: Try to find and set the default model
+            // STEP 0: Preserve user's current selection if it still exists in the model list
+            // FIX: loadUserModels() was overwriting state.modelImage on every reload,
+            // including after try-on success — causing next try-on to use wrong model.
             let modelSelected = false;
 
-            if (state.defaultModelId) {
+            if (state.selectedModelId) {
+                const currentSelection = state.userModels.find(m => m.id === state.selectedModelId);
+                if (currentSelection) {
+                    state.modelImage = currentSelection.url;
+                    modelSelected = true;
+                    console.log('[ModelLoad] ✅ PRESERVED current selection:', state.selectedModelId, '→', (state.modelImage || '').slice(0, 60) + '...');
+                } else {
+                    console.warn('[ModelLoad] ⚠️ selectedModelId', state.selectedModelId, 'no longer exists in list — will re-select');
+                    state.selectedModelId = null;
+                }
+            }
+
+            // STEP 1: Try to find and set the default model (only if no current selection)
+            if (!modelSelected && state.defaultModelId) {
                 const defaultModel = state.userModels.find(m => m.id === state.defaultModelId);
                 console.log('[ModelLoad] defaultModel found?', !!defaultModel, defaultModel?.id);
                 if (defaultModel) {
@@ -107,9 +123,12 @@ function renderUserModels() {
     let displayModels = state.userModels || [];
     const isEmpty = displayModels.length === 0;
 
+    const hidePublic = !!state.hidePublicModels;
+
     // CRITICAL: Deduplicate by imageUrl trước khi render
     const seenUrls = new Set();
     let finalModels = displayModels.filter(m => {
+        if (hidePublic && m.isPublic) return false;
         const url = m.imageUrl || m.url;
         if (!url || seenUrls.has(url)) return false;
         seenUrls.add(url);
@@ -126,6 +145,24 @@ function renderUserModels() {
             const bTime = b.createdAt ? new Date(b.createdAt).getTime() : (parseInt(b.id) || 0);
             return bTime - aTime;
         });
+    }
+
+    // If the current selection is a public model and the toggle hides it,
+    // switch to the first visible uploaded model so the checkbox has an obvious effect.
+    const selectedModel = displayModels.find(m => m.id === state.selectedModelId);
+    if (hidePublic && selectedModel?.isPublic) {
+        const replacementModel = finalModels[0] || null;
+        if (replacementModel) {
+            const nextUrl = replacementModel.imageUrl || replacementModel.url;
+            state.modelImage = nextUrl;
+            state.selectedModelId = replacementModel.id;
+            chrome.storage.local.set({ model_image: nextUrl }).catch(console.error);
+        } else {
+            state.modelImage = null;
+            state.selectedModelId = null;
+            chrome.storage.local.remove('model_image').catch(console.error);
+        }
+        updateUI();
     }
 
     let html = '';
@@ -146,13 +183,16 @@ function renderUserModels() {
             // Fallback thumbnail cho trường hợp cloud URL load fail
             const thumbSrc = thumbnails[item.id] || '';
 
+            const displayImageUrl = resolveModelDisplayUrl(item.imageUrl || item.url);
+
             return `
                 <div class="user-model-item ${isActive ? 'active' : ''} ${isPinned ? 'pinned' : ''}"
                      data-id="${item.id}"
                      data-url="${item.imageUrl}"
                      data-thumb="${thumbSrc}"
+                     data-public="${!!item.isPublic}"
                      title="${t('user_model.model_image_title').replace('{index}', index + 1)}${isPinned ? ' (' + t('user_model.pinned_badge') + ')' : ''}">
-                    <img src="${item.imageUrl}" alt="Model ${index + 1}">                    <div class="item-index">${index + 1}</div>
+                    <img src="${displayImageUrl}" alt="Model ${index + 1}">                    <div class="item-index">${index + 1}</div>
                     ${isPinned ? '<div class="pin-badge" title="' + t('user_model.pinned_badge') + '"><span class="material-symbols-outlined">push_pin</span></div>' : ''}
                     ${isActive ? '<div class="model-label">' + t('user_model.model_label') + '</div>' : ''}
                 </div>
@@ -221,7 +261,7 @@ function resizeImageForStorage(dataUrl, maxSize = 768) {
                 canvas.width = width;
                 canvas.height = height;
                 canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-                resolve(canvas.toDataURL('image/jpeg', 0.65));
+                resolve(canvas.toDataURL('image/jpeg', 0.60));
                 return;
             }
 
@@ -237,7 +277,7 @@ function resizeImageForStorage(dataUrl, maxSize = 768) {
             canvas.width = width;
             canvas.height = height;
             canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-            resolve(canvas.toDataURL('image/jpeg', 0.65));
+            resolve(canvas.toDataURL('image/jpeg', 0.60));
         };
         img.onerror = () => reject(new Error('Failed to load image for resize'));
         img.src = dataUrl;
@@ -306,11 +346,12 @@ async function deleteUserModel(modelId) {
     // Tìm URL của model đang xoá để clear luôn thẻ active
     const deletedModel = state.userModels.find(m => m.id === modelId);
     const deletedUrl = deletedModel ? deletedModel.url : null;
+    const deletedIsPublic = !!deletedModel?.isPublic;
 
     try {
         const response = await chrome.runtime.sendMessage({
             type: 'DELETE_USER_MODEL',
-            data: { modelId }
+            data: { modelId, modelUrl: deletedUrl, isPublic: deletedIsPublic }
         });
         if (response?.success) {
             // Xoá logic
@@ -427,7 +468,7 @@ function openImagePopup(imageUrl) {
     `;
 
     const img = document.createElement('img');
-    img.src = imageUrl;
+    img.src = resolveModelDisplayUrl(imageUrl);
     img.style.cssText = `
         max-width: 90%; max-height: 90%; object-fit: contain;
         border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.5);
@@ -482,3 +523,48 @@ window.setupMainImageClickHandler = setupMainImageClickHandler;
 window.openImagePopup = openImagePopup;
 window.setupInfiniteScrollForModels = setupInfiniteScrollForModels;
 window.loadMoreModels = loadMoreModels;
+window.resolveModelDisplayUrl = resolveModelDisplayUrl;
+
+function resolveModelDisplayUrl(url) {
+    if (typeof url === 'string' && url.startsWith('/assets/')) {
+        return chrome.runtime.getURL(url.slice(1));
+    }
+    return url;
+}
+
+// --- Toggle Hide Public Models ---
+async function initHidePublicModelsToggle() {
+    const toggle = document.getElementById('hide-public-models-toggle');
+    if (!toggle) return;
+    if (toggle.dataset.initialized === 'true') return;
+    toggle.dataset.initialized = 'true';
+
+    // Load initial state
+    try {
+        const data = await chrome.storage.local.get(['hide_all_public_models']);
+        state.hidePublicModels = !!data.hide_all_public_models;
+        toggle.checked = state.hidePublicModels;
+        if (state.userModels.length > 0) {
+            renderUserModels();
+        }
+    } catch (err) {
+        console.error('Failed to load hide_all_public_models state', err);
+    }
+
+    // Listen for changes
+    toggle.addEventListener('change', async (e) => {
+        state.hidePublicModels = e.target.checked;
+        try {
+            await chrome.storage.local.set({ hide_all_public_models: state.hidePublicModels });
+            renderUserModels();
+        } catch (err) {
+            console.error('Failed to save hide_all_public_models state', err);
+        }
+    });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initHidePublicModelsToggle);
+} else {
+    initHidePublicModelsToggle();
+}

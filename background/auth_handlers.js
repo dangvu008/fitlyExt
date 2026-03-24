@@ -6,13 +6,63 @@
  * - Exports: handleStoreAuthToken, handleGoogleSignIn, handleAuthSuccess, handleLogout, proactiveTokenRefresh, startProactiveRefreshTimer, stopProactiveRefreshTimer
  */
 
-import { updateCachedAuthState, refreshAuthToken } from './auth_state_manager.js';
+import { updateCachedAuthState, refreshAuthToken, forceRefreshToken } from './auth_state_manager.js';
 import { getT } from './i18n_manager.js';
-import { demoState, MOCK_WARDROBE, MOCK_OUTFITS, SUPABASE_AUTH_KEY, SUPABASE_AUTH_URL as SUPABASE_URL } from './ENVIRONMENT_CONFIG.js';
+import { demoState, SUPABASE_AUTH_KEY, SUPABASE_AUTH_URL as SUPABASE_URL, saveDemoState } from './ENVIRONMENT_CONFIG.js';
 import { startAutoSync, stopAutoSync, syncFromCloud } from './cloud_sync.js';
 import { getAuthToken } from './auth_state_manager.js';
 import { supabase } from '../extension/config.js';
 import { log } from './debug_logger.js';
+
+/**
+ * Shared auth finalization — called after any successful login/token acquisition.
+ * Consolidates the common flow: setSession → store user → fetch profile → startAutoSync → broadcast.
+ */
+async function _finalizeAuthSession({ accessToken, refreshToken, user, broadcastToTabs = false }) {
+    // STEP 1: Set session in Supabase client (single source of truth)
+    if (accessToken && refreshToken) {
+        try {
+            await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+        } catch (e) {
+            console.warn('[AUTH] setSession failed (non-blocking):', e.message);
+        }
+    }
+
+    // STEP 2: Store user info (non-auth data)
+    if (user) {
+        await chrome.storage.local.set({ user, cached_user: user });
+    }
+
+    await chrome.storage.local.remove(['guest_mode', 'guest_gems_balance']);
+    await updateCachedAuthState();
+
+    // STEP 3: Fetch and cache profile
+    if (accessToken) {
+        try {
+            const profileData = await fetchProfileFromSupabase(accessToken);
+            if (profileData?.profile) {
+                await chrome.storage.local.set({ cached_profile: profileData.profile });
+                demoState.gemsBalance = profileData.profile.gems_balance || 0;
+            }
+        } catch (error) {
+            console.warn('[AUTH] Profile fetch failed (non-blocking):', error.message);
+        }
+    }
+
+    // STEP 4: Start sync + broadcast
+    startAutoSync();
+    setTimeout(() => syncFromCloud(), 1000);
+
+    chrome.runtime.sendMessage({ type: 'AUTH_STATE_CHANGED', authenticated: true }).catch(() => { });
+
+    if (broadcastToTabs) {
+        chrome.tabs.query({}, (tabs) => {
+            tabs.forEach(tab => {
+                chrome.tabs.sendMessage(tab.id, { type: 'AUTH_STATE_CHANGED', authenticated: true }).catch(() => { });
+            });
+        });
+    }
+}
 
 
 export async function fetchProfileFromSupabase(accessToken) {
@@ -41,42 +91,11 @@ export async function fetchProfileFromSupabase(accessToken) {
 
 export async function handleStoreAuthToken(payload) {
     if (payload.authenticated) {
-        // STEP 1: Set session in Supabase client (single source of truth)
-        if (payload.access_token && payload.refresh_token) {
-            try {
-                await supabase.auth.setSession({
-                    access_token: payload.access_token,
-                    refresh_token: payload.refresh_token,
-                });
-            } catch (e) {
-                console.warn('[handleStoreAuthToken] setSession failed:', e.message);
-            }
-        }
-
-        // STEP 2: Store user info (non-auth data)
-        await chrome.storage.local.set({
+        await _finalizeAuthSession({
+            accessToken: payload.access_token,
+            refreshToken: payload.refresh_token,
             user: payload.user,
-            cached_user: payload.user,
         });
-
-        await chrome.storage.local.remove(['guest_mode', 'guest_gems_balance']);
-        await updateCachedAuthState();
-
-        try {
-            const profileData = await fetchProfileFromSupabase(payload.access_token);
-            if (profileData?.profile) {
-                await chrome.storage.local.set({ cached_profile: profileData.profile });
-                demoState.gemsBalance = profileData.profile.gems_balance || 0;
-            }
-        } catch (error) {
-            console.warn('[Fitly] Could not fetch profile:', error.message);
-        }
-
-        startAutoSync();
-
-        chrome.runtime.sendMessage({ type: 'AUTH_STATE_CHANGED', authenticated: true })
-            .catch(() => { });
-
         return { success: true };
     } else {
         return await handleLogout();
@@ -84,7 +103,7 @@ export async function handleStoreAuthToken(payload) {
 }
 
 export async function handleGoogleSignIn() {
-    console.log('[DEBUG-AUTH-LOGIN] handleGoogleSignIn called');
+    log('[AUTH] handleGoogleSignIn called');
     try {
         const redirectUrl = chrome.identity.getRedirectURL();
 
@@ -114,12 +133,9 @@ export async function handleGoogleSignIn() {
         const queryParams = new URLSearchParams(urlObj.search);
 
         const accessToken = hashParams.get('access_token') || queryParams.get('access_token');
-        const refreshToken = hashParams.get('refresh_token') || queryParams.get('refresh_token');
+        let refreshToken = hashParams.get('refresh_token') || queryParams.get('refresh_token');
         const expiresIn = parseInt(hashParams.get('expires_in') || queryParams.get('expires_in') || '3600');
-        console.log('[DEBUG-AUTH-LOGIN] OAuth callback parsed:');
-        console.log('[DEBUG-AUTH-LOGIN]   accessToken:', accessToken ? `exists (${accessToken.substring(0, 30)}...)` : 'NULL');
-        console.log('[DEBUG-AUTH-LOGIN]   refreshToken:', refreshToken ? `exists (${refreshToken.substring(0, 20)}...)` : '⚠️ NULL — THIẾU REFRESH TOKEN!');
-        console.log('[DEBUG-AUTH-LOGIN]   expiresIn:', expiresIn, 's');
+        log('[AUTH] OAuth callback parsed: accessToken:', !!accessToken, '| refreshToken:', !!refreshToken, '| expiresIn:', expiresIn, 's');
 
         if (!accessToken) {
             const code = hashParams.get('code') || queryParams.get('code');
@@ -146,25 +162,23 @@ export async function handleGoogleSignIn() {
         }
 
         const expiresAt = (Date.now() / 1000 + expiresIn) * 1000;
-        console.log('[DEBUG-AUTH-LOGIN] Saving token to storage...');
-        console.log('[DEBUG-AUTH-LOGIN]   expiresAt:', expiresAt, '| TTL:', expiresIn, 's');
-        console.log('[DEBUG-AUTH-LOGIN]   refresh_token being saved:', refreshToken ? 'YES' : '❌ NO — sẽ ko refresh được sau này!');
+        log('[AUTH] Saving token | TTL:', expiresIn, 's | refreshToken:', !!refreshToken);
 
         // GUARD: OAuth có thể không trả refresh_token (khi prompt=consent fail)
         if (!refreshToken) {
-            console.warn('[DEBUG-AUTH-LOGIN] ⚠️ Missing refresh_token from OAuth!');
+            console.warn('[AUTH] ⚠️ Missing refresh_token from OAuth!');
             // Fallback: check existing session
             try {
                 const { data: { session: existingSession } } = await supabase.auth.getSession();
                 if (existingSession?.refresh_token) {
                     refreshToken = existingSession.refresh_token;
-                    console.log('[DEBUG-AUTH-LOGIN] ✅ Got refresh_token from existing Supabase session');
+                    log('[AUTH] ✅ Got refresh_token from existing Supabase session');
                 }
             } catch (e) {
-                console.warn('[DEBUG-AUTH-LOGIN] Supabase session fallback failed:', e.message);
+                console.warn('[AUTH] Supabase session fallback failed:', e.message);
             }
             if (!refreshToken) {
-                console.error('[DEBUG-AUTH-LOGIN] ❌ CRITICAL: No refresh_token available!');
+                console.error('[AUTH] ❌ CRITICAL: No refresh_token available!');
             }
         }
 
@@ -175,12 +189,12 @@ export async function handleGoogleSignIn() {
                 refresh_token: refreshToken,
             });
             if (setErr) {
-                console.warn('[DEBUG-AUTH-LOGIN] supabase.auth.setSession error:', setErr.message);
+                console.warn('[AUTH] supabase.auth.setSession error:', setErr.message);
             } else {
-                console.log('[DEBUG-AUTH-LOGIN] ✅ Synced OAuth tokens into Supabase client');
+                log('[AUTH] ✅ Synced OAuth tokens into Supabase client');
             }
         } catch (e) {
-            console.warn('[DEBUG-AUTH-LOGIN] setSession exception:', e.message);
+            console.warn('[AUTH] setSession exception:', e.message);
         }
 
         // Store non-auth user data only
@@ -224,20 +238,9 @@ export async function handleGoogleSignIn() {
 }
 
 async function _saveOAuthSession(sessionData, supabaseUrl, anonKey) {
-    // Set session in Supabase client (single source of truth)
-    if (sessionData.access_token && sessionData.refresh_token) {
-        try {
-            await supabase.auth.setSession({
-                access_token: sessionData.access_token,
-                refresh_token: sessionData.refresh_token,
-            });
-        } catch (e) {
-            console.warn('[_saveOAuthSession] setSession failed:', e.message);
-        }
-    }
-
-    // Fetch and cache user info for non-auth purposes
-    if (!sessionData.user && sessionData.access_token) {
+    // Fetch user info if not included in session data
+    let user = sessionData.user;
+    if (!user && sessionData.access_token) {
         try {
             const r = await fetch(`${supabaseUrl}/auth/v1/user`, {
                 headers: {
@@ -245,21 +248,21 @@ async function _saveOAuthSession(sessionData, supabaseUrl, anonKey) {
                     'apikey': anonKey,
                 }
             });
-            if (r.ok) {
-                const u = await r.json();
-                await chrome.storage.local.set({ user: u });
-            }
+            if (r.ok) user = await r.json();
         } catch (fetchErr) {
             console.warn('[_saveOAuthSession] Could not fetch user info:', fetchErr.message);
         }
-    } else if (sessionData.user) {
-        await chrome.storage.local.set({ user: sessionData.user });
     }
+
+    await _finalizeAuthSession({
+        accessToken: sessionData.access_token,
+        refreshToken: sessionData.refresh_token,
+        user,
+    });
 }
 
 export async function handleAuthSuccess(session) {
-    console.log('[DEBUG-AUTH-LOGIN] handleAuthSuccess called');
-    log('[Fitly] Auth success received from popup');
+    log('[AUTH] handleAuthSuccess called');
 
     if (!session || !session.access_token) {
         console.error('[Fitly] Invalid session data');
@@ -267,42 +270,11 @@ export async function handleAuthSuccess(session) {
     }
 
     try {
-        // STEP 1: Sync session INTO Supabase client — single source of truth
-        try {
-            await supabase.auth.setSession({
-                access_token: session.access_token,
-                refresh_token: session.refresh_token,
-            });
-            console.log('[DEBUG-AUTH-LOGIN] ✅ Synced session into Supabase client');
-        } catch (e) {
-            console.warn('[DEBUG-AUTH-LOGIN] setSession failed (non-blocking):', e.message);
-        }
-
-        // STEP 2: Store non-auth user data
-        await chrome.storage.local.set({
+        await _finalizeAuthSession({
+            accessToken: session.access_token,
+            refreshToken: session.refresh_token,
             user: session.user,
-            cached_user: session.user,
         });
-
-        await updateCachedAuthState();
-
-        try {
-            const profileData = await fetchProfileFromSupabase(session.access_token);
-            if (profileData?.profile) {
-                await chrome.storage.local.set({ cached_profile: profileData.profile });
-                demoState.gemsBalance = profileData.profile.gems_balance || 0;
-            }
-        } catch (profileErr) {
-            console.warn('[handleAuthSuccess] Profile fetch failed (non-blocking):', profileErr.message);
-        }
-
-        startAutoSync();
-
-        setTimeout(() => syncFromCloud(), 1000);
-
-        chrome.runtime.sendMessage({ type: 'AUTH_STATE_CHANGED', authenticated: true })
-            .catch(() => { });
-
         return { success: true };
     } catch (error) {
         console.error('[Fitly] Auth success handling error:', error);
@@ -366,15 +338,21 @@ export async function handleLogout() {
         console.warn('[handleLogout] Server-side logout failed (non-blocking):', logoutErr.message);
     }
 
+    // Reset demoState with EMPTY arrays — NOT mock data.
+    // Mock data should only appear on very first run (before any user interaction).
+    // After logout, user expects a clean slate, not mock items resurrecting.
     Object.assign(demoState, {
         gemsBalance: 50,
-        wardrobe: [...MOCK_WARDROBE],
-        outfits: [...MOCK_OUTFITS],
+        wardrobe: [],
+        outfits: [],
         modelImage: null,
         recentClothing: [],
         userModels: [],
         defaultModelId: null,
     });
+
+    // Persist empty state — prevents mock data from resurrecting on SW restart
+    await saveDemoState();
 
     stopAutoSync();
 
@@ -422,6 +400,45 @@ export async function handleGetAuthState() {
 
             return { authenticated: false };
         }
+
+        // ── FIX ❶: Validate token TTL — session tồn tại KHÔNG có nghĩa token còn hạn ──
+        const expiresAtMs = session.expires_at ? session.expires_at * 1000 : 0;
+        const ttlSeconds = Math.floor((expiresAtMs - Date.now()) / 1000);
+        log('[AUTH] Token TTL:', ttlSeconds, 's');
+
+        if (ttlSeconds < 60) {
+            // Token sắp hết hoặc đã hết hạn → try refresh
+            console.warn('[AUTH] Token expired/near-expiry (TTL:', ttlSeconds, 's) → attempting refresh...');
+            try {
+                const freshToken = await forceRefreshToken(true);
+                if (!freshToken) {
+                    console.error('[AUTH] ❌ Token expired + refresh failed → returning unauthenticated');
+                    return { authenticated: false, tokenExpired: true };
+                }
+                log('[AUTH] ✅ Token refreshed successfully');
+                // Re-get session sau refresh để lấy user data mới nhất
+                const { data: { session: refreshedSession } } = await supabase.auth.getSession();
+                if (refreshedSession?.user) {
+                    await chrome.storage.local.remove(['guest_mode', 'guest_gems_balance']);
+                    await chrome.storage.local.set({ user: refreshedSession.user });
+                    const profileData = await fetchProfileFromSupabase(refreshedSession.access_token);
+                    if (profileData) {
+                        startAutoSync();
+                        return { success: true, authenticated: true, user: refreshedSession.user, ...profileData };
+                    }
+                    return {
+                        success: true,
+                        authenticated: true,
+                        user: refreshedSession.user,
+                        profile: { email: refreshedSession.user?.email || '', gems_balance: 0 }
+                    };
+                }
+            } catch (refreshErr) {
+                console.error('[handleGetAuthState] Refresh attempt failed:', refreshErr);
+                return { authenticated: false, tokenExpired: true };
+            }
+        }
+        // ── END FIX ❶ ──
 
         // Session valid → clear guest mode, fetch profile
         await chrome.storage.local.remove(['guest_mode', 'guest_gems_balance']);

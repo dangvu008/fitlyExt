@@ -1,0 +1,1579 @@
+/* ==========================================
+   HORIZONTAL OUTFITS SCROLL
+   ========================================== */
+
+.horizontal-outfits-scroll {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 2px 8px;
+  scrollbar-width: none;
+}
+
+.horizontal-outfits-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.horizontal-outfit-card {
+  flex: 0 0 80px;
+  /* Reduced from 110px */
+  scroll-snap-align: start;
+  background: white;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.06),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+  cursor: pointer;
+  transition: transform 0.2s, box-shadow 0.2s;
+  position: relative;
+}
+
+.horizontal-outfit-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 16px rgba(141, 110, 99, 0.1);
+}
+
+.horizontal-outfit-card img {
+  width: 80px;
+  /* Reduced from 110px */
+  height: 100px;
+  /* Reduced from 140px */
+  object-fit: cover;
+  display: block;
+}
+
+.horizontal-outfit-card .outfit-card-name {
+  padding: 4px 6px;
+  font-size: 9px;
+  /* Smaller font */
+  font-weight: 700;
+  color: var(--color-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+
+.horizontal-outfit-card .outfit-card-time {
+  padding: 0 6px 4px;
+  font-size: 8px;
+  /* Smaller font */
+  color: var(--color-foreground-secondary);
+  text-align: center;
+}
+
+/* Created outfits section */
+.created-outfits-section .section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* ==========================================
+   WARDROBE PAGE
+   ========================================== */
+.wardrobe-section {
+  position: fixed;
+  top: 52px;
+  /* Sit below main header */
+  left: 0;
+  width: 100%;
+  height: calc(100% - 52px);
+  background: var(--bg-primary);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+.wardrobe-header {
+  background: var(--bg-primary);
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+  z-index: 10;
+}
+
+.wardrobe-title-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.wardrobe-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wardrobe-title-bar h2 {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+  line-height: 1.15;
+  font-family: 'Playfair Display', serif;
+}
+
+/* Wardrobe Segmented Control: 2 main tabs */
+.wardrobe-segment {
+  display: flex;
+  gap: 0;
+  margin-bottom: 10px;
+  padding: 3px;
+  background: var(--bg-secondary, #f0ece6);
+  border-radius: 12px;
+}
+
+.wardrobe-seg-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary, #8d6e63);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  white-space: nowrap;
+}
+
+.wardrobe-seg-btn .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.wardrobe-seg-btn:hover {
+  background: rgba(141, 110, 99, 0.08);
+}
+
+.wardrobe-seg-btn.active {
+  background: var(--bg-primary, #fff);
+  color: var(--text-primary, #3e2723);
+  box-shadow: 0 1px 4px rgba(62, 39, 35, 0.12);
+}
+
+/* Back button in wardrobe header */
+.wardrobe-back-btn {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.wardrobe-back-btn .material-symbols-outlined {
+  font-size: 20px;
+}
+
+/* ---- Stats Bar ---- */
+.ao-stats-bar {
+  display: flex;
+  gap: 4px;
+  padding: 8px 12px 6px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-color);
+  overflow-x: auto;
+}
+
+.ao-stat-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
+  background: var(--bg-hover);
+  border-radius: 8px;
+  cursor: pointer;
+  min-width: 50px;
+  transition: all 0.2s ease;
+  border: 1px solid transparent;
+}
+
+.ao-stat-item:hover {
+  background: var(--bg-color);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+}
+
+.ao-stat-item.active {
+  background: var(--color-primary-light);
+  border-color: var(--color-primary);
+}
+
+.ao-stat-value {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+  margin-bottom: 1px;
+}
+
+.ao-stat-item.active .ao-stat-value {
+  color: var(--color-primary-dark);
+}
+
+.ao-stat-label {
+  font-size: 9px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  text-align: center;
+}
+
+.wardrobe-count {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 600;
+  background: var(--bg-secondary);
+  padding: 3px 8px;
+  border-radius: 999px;
+  width: fit-content;
+}
+
+.wardrobe-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+
+/* Wardrobe Tools (Search & Sort) */
+.wardrobe-tools {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.search-box {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search-box input {
+  width: 100%;
+  height: 40px;
+  padding: 0 40px;
+  border-radius: 20px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--text-primary);
+  transition: all 0.2s ease;
+}
+
+.search-box input:focus {
+  outline: none;
+  border-color: var(--primary-color);
+  background: var(--bg-primary);
+  box-shadow: 0 2px 8px rgba(141, 110, 99, 0.08);
+}
+
+.search-icon {
+  position: absolute;
+  left: 12px;
+  color: var(--text-tertiary);
+  font-size: 20px;
+}
+
+#wardrobe-search-clear {
+  position: absolute;
+  right: 4px;
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+#wardrobe-search-clear:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--text-secondary);
+}
+
+/* Wardrobe Categories (Horizontal Scroll) */
+.wardrobe-categories {
+  display: flex;
+  gap: 4px;
+  /* Reduced from 8px for better fit */
+  overflow-x: auto;
+  padding: 4px 12px 12px;
+  /* Reduced left/right padding */
+  margin: 0 -12px;
+  /* Offset parent padding */
+  scrollbar-width: none;
+  /* Firefox */
+  -ms-overflow-style: none;
+  /* IE/Edge */
+}
+
+.wardrobe-categories::-webkit-scrollbar {
+  display: none;
+  /* Chrome/Safari */
+}
+
+.wardrobe-cat-tab {
+  padding: 6px 10px;
+  /* Reduced from 14px */
+  border-radius: 99px;
+  /* Pill shape */
+  border: 1px solid var(--color-border-dark);
+  background: white;
+  color: var(--color-foreground-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: var(--shadow-sm);
+}
+
+.wardrobe-cat-tab:hover {
+  background: var(--color-background-secondary);
+  color: var(--color-primary-dark);
+  transform: translateY(-1px);
+}
+
+.wardrobe-cat-tab.active {
+  background: var(--color-primary-dark);
+  color: white;
+  border-color: var(--color-primary-dark);
+  box-shadow: var(--shadow-primary);
+  transform: scale(1.05);
+}
+
+/* Wardrobe Grid */
+.wardrobe-grid {
+  flex: 1;
+  padding: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-content: flex-start;
+  overflow-y: auto;
+}
+
+/* Wardrobe grid item override — enforce fixed aspect-ratio, prevent overlap */
+.wardrobe-grid .clothing-history-item {
+  flex: 0 0 calc(50% - 6px);
+  min-width: 0;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  position: relative;
+}
+
+.wardrobe-grid .clothing-history-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Wardrobe Outfits Container (Tab: Outfits / Yêu thích / Thùng rác) */
+#wardrobe-outfits-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#wardrobe-outfits-container .ao-grid-scroll {
+  flex: 1;
+  overflow-y: auto;
+}
+
+#wardrobe-outfits-container .ao-bottom-bar {
+  flex-shrink: 0;
+}
+
+/* Wardrobe Empty State */
+.wardrobe-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 40px;
+  color: var(--text-secondary);
+}
+
+.wardrobe-empty h3 {
+  margin: 16px 0 8px;
+  color: var(--text-primary);
+  font-family: 'Playfair Display', serif;
+}
+
+.wardrobe-empty p {
+  font-size: 14px;
+  max-width: 240px;
+  line-height: 1.5;
+}
+
+/* ===========================================
+   SELECTED ITEMS CARDS - Image-first, no dropdown
+   =========================================== */
+.selected-items-bubbles {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 12px;
+  margin-top: 14px;
+  justify-content: flex-start;
+  padding: 12px 4px 4px;
+  border-top: 1px dashed rgba(141, 110, 99, 0.15);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.selected-items-bubbles::-webkit-scrollbar {
+  display: none;
+}
+
+.selected-item-bubble {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--color-border-light);
+  background: #f5f5f5;
+  transition: all 0.25s ease;
+  animation: fadeIn 0.3s ease-out backwards;
+  cursor: default;
+  flex-shrink: 0;
+}
+
+.selected-item-bubble:hover {
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+.selected-item-bubble img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* Changed from contain to cover để fill đầy container */
+  object-position: center;
+  /* Center ảnh trong container */
+  display: block;
+}
+
+/* Close button overlay — top-right corner */
+.selected-item-bubble .bubble-remove-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.45);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.2s;
+  opacity: 0;
+  /* Show on hover */
+}
+
+.selected-item-bubble:hover .bubble-remove-btn {
+  opacity: 1;
+}
+
+.selected-item-bubble .bubble-remove-btn:hover {
+  background: var(--color-error);
+  transform: scale(1.15);
+}
+
+.selected-item-bubble .bubble-remove-btn .material-symbols-outlined {
+  font-size: 14px;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Category Badge inside Bubble */
+.bubble-category-badge {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 10px;
+  text-align: center;
+  padding: 2px 0;
+  font-weight: 600;
+  backdrop-filter: blur(2px);
+}
+
+.selected-item-bubble.active-main-bubble {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(188, 170, 164, 0.5);
+  /* Highlight ring */
+}
+
+/* Primary bubble — the main/hero item */
+.selected-item-bubble.primary-bubble {
+  border-color: #c9a96e;
+  box-shadow: 0 0 0 2px rgba(201, 169, 110, 0.4), 0 4px 12px rgba(201, 169, 110, 0.2);
+  cursor: default;
+}
+
+.selected-item-bubble:not(.primary-bubble) {
+  cursor: pointer;
+  opacity: 0.85;
+  transition: all 0.25s ease;
+}
+
+.selected-item-bubble:not(.primary-bubble):hover {
+  opacity: 1;
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+/* Crown/star badge for primary */
+.bubble-primary-badge {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #daa520, #c9a96e);
+  color: #fff;
+  font-size: 11px;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  z-index: 2;
+  line-height: 1;
+}
+
+/* ===========================================
+   COMPARE OUTFIT SECTION
+   =========================================== */
+
+.compare-outfit-section {
+  position: fixed;
+  top: 52px;
+  left: 0;
+  width: 100%;
+  height: calc(100% - 52px);
+  background: var(--bg-primary, #faf9f7);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* Header */
+.compare-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-color, #e8e5e0);
+  background: var(--bg-primary, #faf9f7);
+  flex-shrink: 0;
+}
+
+.compare-header h2 {
+  flex: 1;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary, #3e2723);
+  margin: 0;
+  font-family: 'Playfair Display', serif;
+}
+
+/* Body (scrollable) */
+.compare-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Side-by-side container */
+.compare-images-container {
+  display: flex;
+  gap: 0;
+  align-items: stretch;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #f0ece6;
+  min-height: 420px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+}
+
+/* Slot */
+.compare-slot {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  transition: flex 0.3s ease;
+}
+
+.compare-slot-label {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 28px;
+  height: 28px;
+  background: linear-gradient(135deg, var(--color-primary-dark), oklch(45% 0.07 45));
+  color: white;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  z-index: 5;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.compare-slot[data-slot="B"] .compare-slot-label {
+  background: linear-gradient(135deg, #5d4037, #4e342e);
+}
+
+/* Slot image area */
+.compare-slot-image {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+  min-height: 380px;
+  transition: flex 0.3s ease;
+}
+
+.compare-slot-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+
+/* Placeholder */
+.compare-slot-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #bcaaa4;
+  cursor: pointer;
+  padding: 20px;
+  transition: color 0.2s;
+}
+
+.compare-slot-placeholder:hover {
+  color: var(--color-primary-dark);
+}
+
+.compare-slot-placeholder .material-symbols-outlined {
+  font-size: 36px;
+}
+
+.compare-slot-placeholder span:last-child {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* VS Divider */
+.compare-vs-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 4;
+}
+
+.compare-vs-divider::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: linear-gradient(to bottom, transparent, #bcaaa4, transparent);
+}
+
+.compare-vs-divider span {
+  background: #5d4037;
+  color: white;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 6px 4px;
+  border-radius: 12px;
+  letter-spacing: 1px;
+  z-index: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+/* Select button */
+.compare-select-btn {
+  display: block;
+  width: calc(100% - 16px);
+  margin: 8px;
+  padding: 10px 0;
+  border: 2px solid var(--color-primary-dark);
+  border-radius: 24px;
+  background: transparent;
+  color: var(--color-primary-dark);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  flex-shrink: 0;
+}
+
+.compare-select-btn:hover {
+  background: linear-gradient(135deg, var(--color-primary-dark), oklch(45% 0.07 45));
+  color: white;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(141, 110, 99, 0.3);
+}
+
+.compare-select-btn:active {
+  transform: translateY(0);
+}
+
+/* Winner animation */
+.compare-slot.winner {
+  animation: winnerPulse 0.6s ease-out;
+}
+
+.compare-slot.winner .compare-slot-label {
+  background: linear-gradient(135deg, #fbc02d, #f9a825) !important;
+  animation: winnerBadge 0.6s ease-out;
+}
+
+.compare-slot.winner .compare-select-btn {
+  background: linear-gradient(135deg, #4caf50, #388e3c);
+  color: white;
+  border-color: #4caf50;
+}
+
+@keyframes winnerPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(251, 192, 45, 0.5);
+  }
+
+  50% {
+    box-shadow: 0 0 0 12px rgba(251, 192, 45, 0.15);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgba(251, 192, 45, 0);
+  }
+}
+
+@keyframes winnerBadge {
+  0% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.4);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Remove button on each compare slot */
+.compare-slot-remove-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px);
+  border: none;
+  border-radius: 50%;
+  color: white;
+  cursor: pointer;
+  z-index: 6;
+  opacity: 0;
+  transition: all 0.2s ease;
+}
+
+.compare-slot:hover .compare-slot-remove-btn {
+  opacity: 1;
+}
+
+.compare-slot-remove-btn:hover {
+  background: var(--color-error, #e53935);
+  transform: scale(1.15);
+}
+
+.compare-slot-remove-btn .material-symbols-outlined {
+  font-size: 16px;
+}
+
+/* Drag-over state for compare slots */
+.compare-slot.drag-over {
+  outline: 3px dashed var(--color-primary-dark);
+  outline-offset: -3px;
+  background: rgba(141, 110, 99, 0.08);
+}
+
+.compare-slot.drag-over .compare-slot-image {
+  opacity: 0.6;
+}
+
+/* Draggable picker items */
+.compare-picker-item[draggable="true"] {
+  cursor: grab;
+}
+
+.compare-picker-item[draggable="true"]:active {
+  cursor: grabbing;
+  opacity: 0.7;
+  transform: scale(0.95);
+}
+
+/* Compare share button in header */
+.compare-share-btn {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, var(--color-primary-dark), oklch(45% 0.07 45));
+  border: none;
+  border-radius: 50%;
+  color: white;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 2px 8px rgba(141, 110, 99, 0.3);
+}
+
+.compare-share-btn:hover {
+  transform: scale(1.1);
+  box-shadow: 0 4px 12px rgba(141, 110, 99, 0.4);
+}
+
+.compare-share-btn .material-symbols-outlined {
+  font-size: 18px;
+}
+
+/* Share bottom sheet overlay */
+.compare-share-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 2000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: fadeIn 0.2s ease;
+}
+
+.compare-share-sheet {
+  width: 100%;
+  max-width: 420px;
+  background: white;
+  border-radius: 20px 20px 0 0;
+  padding: 20px 16px 28px;
+  animation: slideUp 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+.compare-share-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.compare-share-sheet-header h3 {
+  font-size: 16px;
+  font-weight: 700;
+  color: #3e2723;
+  margin: 0;
+}
+
+.compare-share-sheet-close {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  color: var(--color-primary-dark);
+}
+
+.compare-share-sheet-close:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.compare-share-socials {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  margin-bottom: 16px;
+}
+
+.compare-share-social-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 8px;
+  border-radius: 12px;
+  transition: all 0.2s;
+}
+
+.compare-share-social-item:hover {
+  background: rgba(0, 0, 0, 0.04);
+  transform: translateY(-2px);
+}
+
+.compare-share-social-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  color: white;
+}
+
+.compare-share-social-icon.ig {
+  background: linear-gradient(135deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888);
+}
+
+.compare-share-social-icon.tw {
+  background: #000;
+}
+
+.compare-share-social-icon.tg {
+  background: #0088cc;
+}
+
+.compare-share-social-icon.dl {
+  background: linear-gradient(135deg, var(--color-primary-dark), oklch(45% 0.07 45));
+}
+
+.compare-share-social-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #5d4037;
+}
+
+/* Results Picker — Carousel Paging */
+.compare-results-picker {
+  padding: 0 4px;
+}
+
+.compare-results-picker h4 {
+  font-size: 13px;
+  font-weight: 700;
+  color: #5d4037;
+  margin: 0 0 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.compare-results-picker h4 .material-symbols-outlined {
+  font-size: 18px;
+}
+
+/* Carousel container */
+.compare-carousel-container {
+  position: relative;
+  overflow: hidden;
+  padding: 4px 0 8px;
+}
+
+.compare-carousel-track {
+  display: flex;
+  gap: 10px;
+  transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: transform;
+}
+
+/* Carousel dots */
+.compare-carousel-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.compare-carousel-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d7ccc8;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.25s ease;
+}
+
+.compare-carousel-dot:hover {
+  background: #bcaaa4;
+  transform: scale(1.2);
+}
+
+.compare-carousel-dot.active {
+  background: var(--color-primary-dark);
+  width: 20px;
+  border-radius: 4px;
+}
+
+.compare-results-grid {
+  display: flex;
+  gap: 10px;
+  padding: 0;
+}
+
+.compare-picker-item {
+  flex: 0 0 72px;
+  height: 92px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid #e8e5e0;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+  background: white;
+}
+
+.compare-picker-item:hover {
+  border-color: #bcaaa4;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.compare-picker-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+.compare-picker-item.selected-a {
+  border-color: var(--color-primary-dark);
+  box-shadow: 0 0 0 2px rgba(141, 110, 99, 0.2);
+}
+
+.compare-picker-item.selected-b {
+  border-color: #5d4037;
+  box-shadow: 0 0 0 2px rgba(93, 64, 55, 0.2);
+}
+
+.compare-picker-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  background: linear-gradient(135deg, var(--color-primary-dark), oklch(45% 0.07 45));
+  color: white;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 800;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.compare-picker-item.selected-b .compare-picker-badge {
+  background: linear-gradient(135deg, #5d4037, #4e342e);
+}
+
+/* ===========================================
+   IMAGE LIGHTBOX — Fullscreen Zoom Viewer
+   =========================================== */
+.lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: lightboxFadeIn 0.25s ease;
+}
+
+.lightbox-overlay.hidden {
+  display: none !important;
+}
+
+.lightbox-overlay.closing {
+  animation: lightboxFadeOut 0.2s ease forwards;
+}
+
+.lightbox-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.88);
+  backdrop-filter: blur(8px);
+}
+
+.lightbox-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+
+.lightbox-content:active {
+  cursor: grabbing;
+}
+
+.lightbox-image {
+  max-width: 95vw;
+  max-height: 90vh;
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  transition: transform 0.15s ease-out;
+  transform-origin: center center;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Controls — Bottom Center */
+.lightbox-controls {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 16px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
+}
+
+.lightbox-btn {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  color: white;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lightbox-btn:hover {
+  background: rgba(255, 255, 255, 0.25);
+  transform: scale(1.08);
+}
+
+.lightbox-btn:active {
+  transform: scale(0.95);
+}
+
+.lightbox-btn .material-symbols-outlined {
+  font-size: 22px;
+}
+
+/* Close — Top Right */
+.lightbox-close-btn {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 50%;
+  color: white;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lightbox-close-btn:hover {
+  background: rgba(255, 100, 100, 0.35);
+  transform: scale(1.1);
+}
+
+.lightbox-close-btn .material-symbols-outlined {
+  font-size: 22px;
+}
+
+/* Zoom Level Indicator — Top Left */
+.lightbox-zoom-level {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 2;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: var(--font-family-body);
+  color: rgba(255, 255, 255, 0.8);
+  background: rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(8px);
+  border-radius: 8px;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+/* Animations */
+@keyframes lightboxFadeIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lightboxFadeOut {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+/* Zoom Hint Badge — on result image container */
+.inline-result-container {
+  position: relative;
+  cursor: pointer;
+}
+
+.zoom-hint-badge {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+  border-radius: 50%;
+  color: white;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.zoom-hint-badge .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.inline-result-container:hover .zoom-hint-badge {
+  opacity: 0.85;
+  transform: scale(1.05);
+}
+
+/* Zoomable image cursor hint */
+.zoomable-image {
+  cursor: zoom-in;
+  transition: transform 0.2s ease;
+}
+
+.inline-result-container:hover .zoomable-image {
+  transform: scale(1.01);
+}
+
+/* ===========================================
+   CREATED OUTFITS - HORIZONTAL SCROLL SECTION
+   =========================================== */
+
+/* Section header with multiple action buttons */
+.created-outfits-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Secondary action button style (for "Hiện ẩn") */
+.section-action-secondary {
+  background: none;
+  border: 1px solid var(--color-border-dark, #ddd);
+  border-radius: 20px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-foreground-secondary, #888);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.section-action-secondary:hover {
+  background: var(--color-background-secondary, #f5f5f5);
+  color: var(--color-foreground, #333);
+}
+
+/* Horizontal scroll container */
+.horizontal-outfits-scroll {
+  display: flex;
+  flex-direction: row;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: visible;
+  padding: 4px 2px 8px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.horizontal-outfits-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Individual outfit card */
+.horizontal-outfit-card {
+  position: relative;
+  flex-shrink: 0;
+  width: 120px;
+  scroll-snap-align: start;
+  cursor: pointer;
+  transition: transform 0.2s ease, opacity 0.3s ease;
+}
+
+.horizontal-outfit-card:hover {
+  transform: translateY(-2px);
+}
+
+/* Card image */
+.horizontal-outfit-card img {
+  width: 120px;
+  height: 160px;
+  object-fit: cover;
+  border-radius: 10px;
+  display: block;
+  background: #f0ebe9;
+}
+
+/* Outfit name label */
+.outfit-card-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-foreground, #333);
+  margin-top: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+  text-align: center;
+}
+
+/* Timestamp label */
+.outfit-card-time {
+  font-size: 10px;
+  color: var(--color-foreground-muted, #aaa);
+  text-align: center;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+
+/* Action overlay — appears on hover */
+.outfit-card-actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  z-index: 5;
+}
+
+.horizontal-outfit-card:hover .outfit-card-actions {
+  opacity: 1;
+}
+
+/* Shared styles for outfit action buttons */
+.outfit-hide-btn,
+.outfit-remix-btn {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.18s ease;
+  padding: 0;
+}
+
+.outfit-hide-btn .material-symbols-outlined,
+.outfit-remix-btn .material-symbols-outlined {
+  font-size: 14px;
+  color: #555;
+}
+
+.outfit-hide-btn:hover {
+  background: #fff5f5;
+  box-shadow: 0 2px 6px rgba(244, 67, 54, 0.25);
+}
+
+.outfit-hide-btn:hover .material-symbols-outlined {
+  color: #f44336;
+}
+
+.outfit-remix-btn:hover {
+  background: #f0f4ff;
+  box-shadow: 0 2px 6px rgba(66, 133, 244, 0.25);
+}
+
+.outfit-remix-btn:hover .material-symbols-outlined {
+  color: #4285f4;
+}
+
+/* Hidden outfit: dimmed appearance */
+.outfit-is-hidden {
+  opacity: 0.45;
+  filter: grayscale(0.4);
+}
+
+.outfit-is-hidden .outfit-card-name::after {
+  content: ' (ẩn)';
+  font-size: 9px;
+  color: #aaa;
+  font-weight: 400;
+}
+
+/* Slide-out animation when hiding */
+@keyframes outfitHideOut {
+  0% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+
+  50% {
+    transform: scale(0.9) translateY(-4px);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(0.85) translateY(6px);
+    width: 0;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+.outfit-hiding {
+  animation: outfitHideOut 0.3s ease forwards;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Empty state when all outfits hidden */
+.outfits-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 20px 16px;
+  opacity: 0.7;
+  text-align: center;
+  min-width: 160px;
+  flex-shrink: 0;
+}
+

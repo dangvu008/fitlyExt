@@ -99,6 +99,11 @@ function setupEventListeners() {
     document.getElementById('close-gems-panel')?.addEventListener('click', () => hideGemsPanel());
     document.getElementById('close-language-panel')?.addEventListener('click', () => hideLanguagePanel());
 
+    // Close sidebar button — dismiss the sidePanel entirely
+    document.getElementById('close-sidebar-btn')?.addEventListener('click', () => {
+        window.close();
+    });
+
     document.querySelectorAll('.gem-package').forEach(pkg => {
         pkg.addEventListener('click', () => purchaseGems(pkg.dataset.package));
     });
@@ -165,11 +170,34 @@ function setupEventListeners() {
         }
     });
 
+    // Region Capture button in sidebar — inject capture script into active tab
+    document.getElementById('sidebar-region-capture-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation(); // Prevent triggering clothingImageContainer click
+        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+            const tab = tabs?.[0];
+            if (!tab) return;
+            const url = tab.url || '';
+            if (url.startsWith('chrome://') || url.startsWith('chrome-extension://') || url.startsWith('about:') || url.startsWith('edge://')) {
+                showToast('❌ Không thể chụp trên trang hệ thống. Hãy mở trang web bán hàng.', 'error');
+                return;
+            }
+            chrome.scripting.executeScript({
+                target: { tabId: tab.id },
+                files: ['content_scripts/region_capture_mode.js']
+            }).then(() => {
+                showToast('📷 Kéo chọn vùng ảnh quần áo trên trang web', 'info');
+            }).catch((err) => {
+                console.warn('[Fitly Sidebar] Failed to inject region capture:', err.message);
+                showToast('❌ Không thể chạy trên trang này', 'error');
+            });
+        });
+    });
+
     elements.tryOnBtn?.addEventListener('click', (e) => processTryOn(e));
 
     // Inline result buttons
     $('result-download-btn')?.addEventListener('click', () => handleResultDownload());
-    $('result-copy-btn')?.addEventListener('click', () => handleResultCopy());
+    $('result-share-btn')?.addEventListener('click', () => handleResultShare());
     $('result-save-btn')?.addEventListener('click', () => handleResultSave());
     $('result-compare-btn')?.addEventListener('click', () => openCompareView());
     $('regenerate-btn')?.addEventListener('click', () => handleResultRegenerate());
@@ -178,37 +206,67 @@ function setupEventListeners() {
         if (state.currentResultId) openResultPopup(state.currentResultId);
         else if (state.results.length > 0) openResultPopup(state.results[0].id);
     });
-    $('inline-edit-btn')?.addEventListener('click', () => handleResultEdit());
-    $('inline-edit-undo-btn')?.addEventListener('click', () => handleUndoEdit());
-    $('inline-edit-input')?.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleResultEdit(); }
-    });
-
-    // Category Tags for editing
+    // Preset edit tags — click to directly submit edit request (no free-text input)
     document.querySelectorAll('.edit-suggestion-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             const suggestion = btn.dataset.suggestion;
-            const editInput = $('inline-edit-input');
-            if (suggestion && editInput) {
-                // Populate input
-                const currentVal = editInput.value.trim();
-                if (currentVal && !currentVal.includes(suggestion)) {
-                    editInput.value = currentVal + ', ' + suggestion;
-                } else {
-                    editInput.value = suggestion;
-                }
-
-                // Add active state to tag for visual feedback
+            if (suggestion) {
                 btn.classList.add('active');
                 setTimeout(() => btn.classList.remove('active'), 500);
-
-                editInput.focus();
+                handlePresetEdit(suggestion);
             }
         });
     });
     // Satisfaction confirmation buttons
     $('result-satisfied-btn')?.addEventListener('click', () => handleSatisfied());
     $('result-unsatisfied-btn')?.addEventListener('click', () => handleUnsatisfied());
+
+    // Close inline result section
+    $('close-inline-result-btn')?.addEventListener('click', () => hideResultInline());
+
+    // F1: Clipboard Image Paste (Ctrl+V / Cmd+V)
+    // Dán ảnh trực tiếp từ clipboard → model hoặc clothing
+    document.addEventListener('paste', async (e) => {
+        // Guard: bỏ qua khi đang nhập text hoặc đang xử lý
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (state.isProcessing) return;
+
+        const items = e.clipboardData?.items;
+        if (!items) return;
+
+        for (const item of Array.from(items)) {
+            if (item.type.startsWith('image/')) {
+                e.preventDefault();
+                const file = item.getAsFile();
+                if (!file) return;
+
+                showToast('📋 ' + (t('paste_processing') || 'Đang xử lý ảnh từ clipboard...'), 'info');
+
+                try {
+                    const imageDataUrl = await fileToDataUrl(file);
+
+                    if (!state.modelImage) {
+                        // Chưa có model → set model
+                        const originalHash = window.generateImageHash ? window.generateImageHash(imageDataUrl) : null;
+                        const resizedUrl = await resizeImageForStorage(imageDataUrl);
+                        const added = await addUserModel(resizedUrl, 'clipboard-paste', originalHash);
+                        if (added) {
+                            state.modelImage = resizedUrl;
+                            updateUI();
+                            showToast('✅ ' + (t('model_photo_pasted') || 'Đã dán ảnh người mẫu từ clipboard'), 'success');
+                        }
+                    } else {
+                        // Đã có model → set clothing (mở crop trước nếu ảnh từ clipboard)
+                        await handleClothingWithCrop(imageDataUrl, null);
+                    }
+                } catch (err) {
+                    console.error('[Fitly Paste] Failed to process clipboard image:', err);
+                    showToast('❌ ' + (t('paste_error') || 'Không thể đọc ảnh từ clipboard'), 'error');
+                }
+                return; // Xử lý 1 ảnh đầu tiên
+            }
+        }
+    });
 
     // Keyboard shortcuts
     document.addEventListener('keydown', (e) => {
@@ -221,8 +279,8 @@ function setupEventListeners() {
         if (e.key === 'Escape' && state.activePopups.length > 0) {
             closeResultPopup(state.activePopups[state.activePopups.length - 1]);
         }
-        if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && state.results.length > 0) {
-            e.preventDefault(); copyResultImage(state.results[0].imageUrl);
+        if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && state.results.length > 0) {
+            e.preventDefault(); shareResultImage(state.results[0].imageUrl);
         }
         if ((e.key === 'r' || e.key === 'R') && state.results.length > 0) {
             e.preventDefault();
@@ -234,6 +292,30 @@ function setupEventListeners() {
             if (state.results[index]) { e.preventDefault(); openResultPopup(state.results[index].id); }
         }
     });
+
+    // Photo Quality Tip — dismiss & persistence
+    const photoTip = document.getElementById('photo-quality-tip');
+    if (photoTip) {
+        if (localStorage.getItem('fitly_photo_tip_dismissed') === '1') {
+            photoTip.classList.add('hidden');
+        }
+        document.getElementById('dismiss-photo-tip')?.addEventListener('click', () => {
+            photoTip.classList.add('hidden');
+            localStorage.setItem('fitly_photo_tip_dismissed', '1');
+        });
+    }
+
+    // Clothing Quality Tip — dismiss & persistence
+    const clothingTip = document.getElementById('clothing-quality-tip');
+    if (clothingTip) {
+        if (localStorage.getItem('fitly_clothing_tip_dismissed') === '1') {
+            clothingTip.classList.add('hidden');
+        }
+        document.getElementById('dismiss-clothing-tip')?.addEventListener('click', () => {
+            clothingTip.classList.add('hidden');
+            localStorage.setItem('fitly_clothing_tip_dismissed', '1');
+        });
+    }
 
     setupDragAndDrop();
 }
@@ -280,11 +362,8 @@ function setupDragAndDrop() {
     document.body.addEventListener('drop', async (e) => {
         e.preventDefault();
         dragOverlay?.classList.remove('active');
-        const files = e.dataTransfer.files;
-        if (files.length === 0) return;
-        const file = files[0];
-        if (!file.type.startsWith('image/')) { showToast(t('drop_image_file'), 'error'); return; }
 
+        // F3: Detect drop position → model or clothing
         const dropY = e.clientY;
         const bodyRect = document.body.getBoundingClientRect();
         const isTopHalf = dropY < bodyRect.height / 2;
@@ -294,7 +373,68 @@ function setupDragAndDrop() {
             const modelRect = elements.modelImageContainer?.getBoundingClientRect();
             if (modelRect && dropY < modelRect.bottom + 50) targetType = 'model';
         }
-        await handleDroppedImage(file, targetType);
+
+        // Case 1: File dragged from desktop/file manager
+        const files = e.dataTransfer.files;
+        if (files.length > 0) {
+            const file = files[0];
+            if (!file.type.startsWith('image/')) { showToast(t('drop_image_file'), 'error'); return; }
+            await handleDroppedImage(file, targetType);
+            return;
+        }
+
+        // Case 2 (F3): Image dragged from another browser tab/page
+        // Extract img src from text/html data
+        const html = e.dataTransfer.getData('text/html');
+        const imgMatch = html?.match(/<img[^>]+src="([^"]+)"/);
+        if (imgMatch?.[1]) {
+            const imgUrl = imgMatch[1];
+            showToast('📸 ' + (t('processing_dragged_image') || 'Đang xử lý ảnh kéo thả...'), 'info');
+
+            try {
+                // Fetch qua background để bypass CORS
+                let dataUrl = null;
+                if (window.fetchImageViaBackground) {
+                    dataUrl = await fetchImageViaBackground(imgUrl);
+                }
+                if (!dataUrl) {
+                    // Fallback: thử load trực tiếp qua canvas
+                    dataUrl = await loadImageAsDataUrl(imgUrl);
+                }
+
+                if (dataUrl) {
+                    if (targetType === 'model') {
+                        const originalHash = window.generateImageHash ? window.generateImageHash(dataUrl) : null;
+                        const resizedUrl = await resizeImageForStorage(dataUrl);
+                        const added = await addUserModel(resizedUrl, 'web-drag', originalHash);
+                        if (added) {
+                            state.modelImage = resizedUrl;
+                            updateUI();
+                            showToast('✅ ' + (t('model_photo_added') || 'Đã nhận ảnh người mẫu'), 'success');
+                        }
+                    } else {
+                        // Clothing → mở crop modal trước
+                        await handleClothingWithCrop(dataUrl, imgUrl);
+                    }
+                } else {
+                    showToast('❌ ' + (t('cannot_load_dragged_image') || 'Không thể tải ảnh kéo thả. Thử lưu ảnh rồi upload.'), 'error');
+                }
+            } catch (err) {
+                console.error('[Fitly DragWeb] Failed:', err);
+                showToast('❌ ' + (t('drag_image_error') || 'Không thể tải ảnh — thử copy ảnh rồi dán (Ctrl+V)'), 'error');
+            }
+            return;
+        }
+
+        // Case 3: Plain URL text dropped
+        const plainUrl = e.dataTransfer.getData('text/plain');
+        if (plainUrl && (plainUrl.startsWith('http://') || plainUrl.startsWith('https://'))) {
+            if (targetType === 'clothing') {
+                await validateAndSetClothingImage(plainUrl.trim());
+            } else {
+                showToast(t('drop_image_file') || 'Vui lòng kéo ảnh, không phải URL', 'error');
+            }
+        }
     });
 
     dropZones.forEach(({ element, type }) => {
@@ -367,6 +507,92 @@ async function handlePasteUrl() {
             showToast(t('invalid_url_short'), 'error');
         }
     }
+}
+
+// ==========================================
+// F4: CROP FOR CLOTHING — Open crop modal before setting clothing
+// ==========================================
+
+/**
+ * handleClothingWithCrop — Mở crop modal cho ảnh clothing từ web/paste
+ * Flow: ảnh → showImageCropModal → user chọn vùng → set clothing
+ *
+ * @param {string} imageUrl - dataUrl hoặc URL của ảnh
+ * @param {string|null} sourceUrl - URL gốc từ web (nếu có)
+ */
+async function handleClothingWithCrop(imageUrl, sourceUrl) {
+    if (!window.showImageCropModal) {
+        // Fallback: không có crop modal → set trực tiếp
+        state.clothingImage = imageUrl;
+        state.clothingSourceUrl = sourceUrl;
+        updateUI();
+        showToast(t('clothing_photo_added') || 'Đã thêm ảnh quần áo', 'success');
+        return;
+    }
+
+    try {
+        const result = await showImageCropModal(imageUrl, {
+            title: t('image_crop.clothing_title') || 'Chọn vùng quần áo',
+            subtitle: t('image_crop.clothing_subtitle') || 'Kéo để chọn vùng chứa món đồ bạn muốn thử. Cắt bỏ phần thừa, text hoặc logo.',
+            confirmText: t('image_crop.confirm') || 'Xác nhận',
+            fullText: t('image_crop.use_full') || 'Dùng toàn bộ ảnh'
+        });
+
+        if (result.action === 'confirm' && result.croppedDataUrl) {
+            state.clothingImage = result.croppedDataUrl;
+            state.clothingSourceUrl = sourceUrl;
+            updateUI();
+            showToast('✅ ' + (t('clothing_cropped_success') || 'Đã chọn vùng quần áo'), 'success');
+        } else if (result.action === 'full') {
+            state.clothingImage = imageUrl;
+            state.clothingSourceUrl = sourceUrl;
+            updateUI();
+            showToast(t('clothing_photo_added') || 'Đã thêm ảnh quần áo', 'success');
+        }
+        // action === 'cancel' → do nothing
+    } catch (err) {
+        console.error('[Fitly CropClothing] Modal error:', err);
+        // Fallback: set trực tiếp
+        state.clothingImage = imageUrl;
+        state.clothingSourceUrl = sourceUrl;
+        updateUI();
+        showToast(t('clothing_photo_added') || 'Đã thêm ảnh quần áo', 'success');
+    }
+
+    if (state.modelImage && state.gemsBalance >= GEM_COST_STANDARD) {
+        setTimeout(() => showToast(t('press_t_to_try') || 'Nhấn T để thử đồ ngay!', 'info'), 1500);
+    }
+}
+
+// ==========================================
+// F3 HELPER: Load image from URL as dataUrl via canvas
+// ==========================================
+
+/**
+ * loadImageAsDataUrl — Load ảnh từ URL qua Image + Canvas → dataUrl
+ * Dùng khi fetchImageViaBackground không khả dụng
+ */
+function loadImageAsDataUrl(url) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        const timeout = setTimeout(() => reject(new Error('Timeout')), 10000);
+        img.onload = () => {
+            clearTimeout(timeout);
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = img.naturalWidth;
+                canvas.height = img.naturalHeight;
+                canvas.getContext('2d')?.drawImage(img, 0, 0);
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.80);
+                resolve(dataUrl);
+            } catch (err) {
+                reject(err);
+            }
+        };
+        img.onerror = () => { clearTimeout(timeout); reject(new Error('Image load failed')); };
+        img.src = url;
+    });
 }
 
 async function validateAndSetClothingImage(url) {
@@ -563,7 +789,7 @@ async function cacheLocalUploadImages() {
  * @returns {boolean}
  */
 function isOverlayPageActive() {
-    const overlayIds = ['help-section', 'wardrobe-section', 'all-outfits-section', 'share-lookbook-section'];
+    const overlayIds = ['help-section', 'wardrobe-section', 'share-lookbook-section', 'compare-outfit-section'];
     return overlayIds.some(id => {
         const el = document.getElementById(id);
         return el && !el.classList.contains('hidden');
@@ -579,6 +805,7 @@ function navigateToHome() {
     if (typeof closeWardrobe === 'function') closeWardrobe();
     if (typeof closeAllOutfits === 'function') closeAllOutfits();
     if (typeof closeShareLookbook === 'function') closeShareLookbook();
+    if (typeof closeCompareView === 'function') closeCompareView();
 
     // STEP 2: Close utility panels
     if (typeof hideGemsPanel === 'function') hideGemsPanel();
@@ -605,3 +832,5 @@ window.loadCachedFallback = loadCachedFallback;
 window.cacheLocalUploadImages = cacheLocalUploadImages;
 window.navigateToHome = navigateToHome;
 window.isOverlayPageActive = isOverlayPageActive;
+window.handleClothingWithCrop = handleClothingWithCrop;
+window.loadImageAsDataUrl = loadImageAsDataUrl;

@@ -442,6 +442,19 @@ body {
   font-size: 10px;
 }
 
+.footer-divider {
+  color: var(--color-foreground-muted);
+  font-size: 10px;
+  user-select: none;
+}
+
+.version-badge {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--color-foreground-muted);
+  letter-spacing: 0.3px;
+}
+
 /* ===========================================
    UTILITIES
    =========================================== */
@@ -658,6 +671,37 @@ body {
 
 .text-danger:hover .menu-icon {
   color: #dc2626 !important;
+}
+
+/* ===========================================
+   STANDALONE LOGOUT BUTTON
+   =========================================== */
+.btn-logout-standalone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 16px;
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  color: var(--color-foreground-secondary);
+  font-family: var(--font-family);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-logout-standalone:hover {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.btn-logout-standalone .material-icons-round {
+  font-size: 16px;
 }
 
 /* ===========================================

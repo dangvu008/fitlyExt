@@ -10,22 +10,30 @@
  * Flow:
  * 1. Check isFashionPage() — nếu false → early return
  * 2. Load locale preference from storage
- * 3. Inject stylesheet
- * 4. Scan ảnh qua isLikelyClothingImage() filter
- * 5. Gắn hover buttons — compact icon-only cho ảnh nhỏ, full buttons cho ảnh lớn
- * 6. Click button → gửi message đến background service worker
- * 7. MutationObserver theo dõi DOM mới (lazy load, infinite scroll)
+ * 3. Scan ảnh qua isLikelyClothingImage() filter
+ * 4. Gắn Shadow DOM host → tạo isolated buttons bên trong shadow root
+ * 5. Click button → gửi message đến background service worker
+ * 6. MutationObserver theo dõi DOM mới (lazy load, infinite scroll)
  *
- * Security: Không log sensitive data. Rate limit scan.
- * Edge Cases: Lazy-loaded images, CSS background images, SPA navigation
+ * Security: Shadow DOM mode: 'closed' — website JS không thể truy cập buttons.
+ * Edge Cases: Lazy-loaded images, CSS background images, SPA navigation,
+ *             overflow:hidden parents, z-index wars.
+ *
+ * v2.0: Shadow DOM isolation — CSS website KHÔNG THỂ override button styles.
  */
 
 (function () {
     'use strict';
 
-    // Tránh inject nhiều lần
-    if (window.__fitlyHoverInjected) return;
-    window.__fitlyHoverInjected = true;
+    // Tránh inject nhiều lần trên CÙNG MỘT page load
+    if (window.__fitlyHoverScriptLoaded) return;
+    window.__fitlyHoverScriptLoaded = true;
+
+
+
+    // Track URL hiện tại để detect SPA navigation
+    let currentInitUrl = '';
+    let hoverButtonsInitialized = false;
 
     // ==========================================
     // LOCALE SETUP
@@ -38,13 +46,13 @@
         if (window.i18n && typeof window.i18n.t === 'function') {
             return window.i18n.t(`hover_btn.${key}`, currentLocale);
         }
-        // Fallback English
         const fallback = {
             try_on: 'Try On',
             add_wardrobe: 'Wardrobe',
             loading: 'Opening...',
             adding: 'Adding...',
             added: 'Added!',
+            reload_page: 'Reload page',
             tooltip_try: 'Try on with Fitly',
             tooltip_wardrobe: 'Add to Fitly wardrobe',
         };
@@ -62,7 +70,6 @@
         } catch (e) {
             // storage unavailable — ignore
         }
-        // Fallback to browser language
         const browserLang = (navigator.language || '').split('-')[0];
         const supported = ['en', 'vi', 'ja', 'ko', 'zh', 'th', 'id', 'es', 'fr'];
         if (supported.includes(browserLang)) {
@@ -70,22 +77,314 @@
         }
     }
 
+    function getActionIconSvg(icon) {
+        const icons = {
+            tryOn: `
+                <svg class="fitly-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M9 6.2 12 4.6l3 1.6 2.8 1.1-1.5 3.5-2.3-.8V19a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V10l-2.3.8-1.5-3.5L9 6.2Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M10.4 8.1h3.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+            `,
+            wardrobe: `
+                <svg class="fitly-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M9.5 6.5a2.5 2.5 0 1 1 5 0c0 1.1-.6 1.8-1.4 2.4l-1.1.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                    <path d="M4.5 14.5 12 10l7.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M7.5 14.8V17a2 2 0 0 0 2 2h5a2 2 0 0 0 2-2v-2.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            `,
+            loading: `
+                <svg class="fitly-icon fitly-icon--spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle cx="12" cy="12" r="7.5" stroke="currentColor" stroke-width="1.8" opacity="0.3"/>
+                    <path d="M19.5 12A7.5 7.5 0 0 0 12 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+            `,
+            success: `
+                <svg class="fitly-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.7"/>
+                    <path d="m8.7 12.2 2.2 2.2 4.5-4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            `,
+            error: `
+                <svg class="fitly-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M12 7.5v4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                    <circle cx="12" cy="15.7" r="0.9" fill="currentColor"/>
+                    <path d="M10.3 4.9 4.8 14.2A2 2 0 0 0 6.5 17h11a2 2 0 0 0 1.7-2.8l-5.5-9.3a2 2 0 0 0-3.4 0Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                </svg>
+            `,
+            trigger: `
+                <svg class="fitly-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M9.5 6.5a2.5 2.5 0 1 1 5 0c0 1.1-.6 1.8-1.4 2.4l-1.1.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                    <path d="M4.5 14.5 12 10l7.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M8.2 17.8h7.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+            `
+        };
+
+        return icons[icon] || icons.tryOn;
+    }
+
+    function renderActionContent(icon, label) {
+        return `
+            <span class="fitly-hover-btn__icon fitly-icon-shell--${icon}" aria-hidden="true">${getActionIconSvg(icon)}</span>
+            <span class="fitly-hover-btn__label">${label}</span>
+        `;
+    }
+
+    function renderTriggerContent() {
+        return `<span class="fitly-compact-trigger__icon" aria-hidden="true">${getActionIconSvg('trigger')}</span>`;
+    }
+
+    // ==========================================
+    // SHADOW DOM BUTTON STYLES (isolated from website CSS)
+    // ==========================================
+
+    /**
+     * All button CSS lives INSIDE Shadow DOM.
+     * Website CSS CANNOT reach these styles — complete isolation.
+     * This is the single source of truth for button appearance.
+     */
+    function getShadowStyles() {
+        return `
+            :host {
+                all: initial !important;
+                position: absolute !important;
+                top: 0 !important;
+                right: 0 !important;
+                z-index: 2147483647 !important;
+                pointer-events: none !important;
+                display: block !important;
+            }
+
+            *, *::before, *::after {
+                box-sizing: border-box;
+                margin: 0;
+                padding: 0;
+            }
+
+            /* ===== FULL MODE: 2 buttons ===== */
+            .fitly-hover-container {
+                position: absolute;
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+                top: 12px;
+                right: 12px;
+                opacity: 0;
+                transform: translateY(4px) scale(0.98);
+                transition: opacity 0.22s ease, transform 0.22s ease;
+                pointer-events: none;
+            }
+            .fitly-hover-container.visible {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+                pointer-events: all;
+            }
+
+            .fitly-hover-btn {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                min-height: 38px;
+                padding: 4px 14px 4px 4px;
+                color: #5c473d;
+                font-size: 12px;
+                font-weight: 700;
+                font-family: 'Manrope', 'Avenir Next', 'Segoe UI', sans-serif;
+                letter-spacing: 0.01em;
+                border: 1px solid rgba(141, 110, 99, 0.18);
+                border-radius: 999px;
+                cursor: pointer;
+                white-space: nowrap;
+                pointer-events: all;
+                transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+                line-height: 1.2;
+                backdrop-filter: blur(10px);
+                -webkit-backdrop-filter: blur(10px);
+                box-shadow: 0 10px 24px rgba(86, 66, 54, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.68);
+                /* FIX #3: Prevent slider from interpreting touch as drag */
+                touch-action: manipulation;
+                -webkit-user-select: none;
+                user-select: none;
+            }
+            .fitly-hover-btn:hover {
+                transform: translateY(-1px);
+            }
+            .fitly-hover-btn:active {
+                transform: scale(0.98);
+            }
+
+            .fitly-hover-btn__icon,
+            .fitly-compact-trigger__icon {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                flex-shrink: 0;
+            }
+
+            .fitly-hover-btn__icon {
+                width: 28px;
+                height: 28px;
+                border-radius: 999px;
+                color: #fffaf6;
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+                background: linear-gradient(135deg, #b79b8f, #8d6e63);
+            }
+
+            .fitly-hover-btn__label {
+                display: inline-flex;
+                align-items: center;
+                padding-top: 1px;
+            }
+
+            .fitly-icon {
+                width: 15px;
+                height: 15px;
+                stroke: currentColor;
+                display: block;
+            }
+
+            .fitly-icon--spin {
+                animation: fitly-icon-spin 0.85s linear infinite;
+                transform-origin: center;
+            }
+
+            @keyframes fitly-icon-spin {
+                to { transform: rotate(360deg); }
+            }
+
+            .fitly-btn-tryon {
+                background: linear-gradient(180deg, rgba(255, 251, 248, 0.98), rgba(243, 232, 226, 0.94));
+            }
+            .fitly-btn-tryon:hover {
+                box-shadow: 0 14px 28px rgba(86, 66, 54, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+            }
+            .fitly-icon-shell--tryOn {
+                background: linear-gradient(135deg, #a7867a, #86665a);
+            }
+
+            .fitly-btn-wardrobe {
+                background: linear-gradient(180deg, rgba(252, 248, 243, 0.98), rgba(239, 231, 223, 0.95));
+            }
+            .fitly-btn-wardrobe:hover {
+                box-shadow: 0 14px 28px rgba(86, 66, 54, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+            }
+            .fitly-icon-shell--wardrobe {
+                background: linear-gradient(135deg, #ccb4a4, #ac8877);
+            }
+
+            .fitly-icon-shell--loading {
+                background: linear-gradient(135deg, #bda79b, #927468);
+            }
+
+            .fitly-icon-shell--success {
+                background: linear-gradient(135deg, #93a98a, #6f8a68);
+            }
+
+            .fitly-icon-shell--error {
+                background: linear-gradient(135deg, #d98274, #b74f45);
+            }
+
+            /* ===== COMPACT MODE: single Fitly icon button ===== */
+            .fitly-compact-trigger {
+                position: relative;
+                width: 34px;
+                height: 34px;
+                border-radius: 50%;
+                border: 1px solid rgba(141, 110, 99, 0.18);
+                background: linear-gradient(180deg, rgba(255, 251, 247, 0.98), rgba(242, 232, 224, 0.94));
+                box-shadow: 0 10px 24px rgba(86, 66, 54, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+                cursor: pointer;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                line-height: 1;
+                opacity: 0;
+                transition: opacity 0.2s ease, transform 0.15s ease;
+                pointer-events: none;
+                color: #8d6e63;
+                backdrop-filter: blur(10px);
+                -webkit-backdrop-filter: blur(10px);
+                /* FIX #3: Prevent slider from interpreting touch as drag */
+                touch-action: manipulation;
+                -webkit-user-select: none;
+                user-select: none;
+            }
+            .fitly-compact-trigger.visible {
+                opacity: 1;
+                pointer-events: all;
+            }
+            .fitly-compact-trigger:hover {
+                transform: translateY(-1px) scale(1.05);
+                box-shadow: 0 14px 28px rgba(86, 66, 54, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+            }
+
+            /* ===== COMPACT DROPDOWN ===== */
+            .fitly-compact-dropdown {
+                position: relative;
+                display: none;
+                flex-direction: column;
+                gap: 5px;
+                background: linear-gradient(180deg, rgba(255, 251, 247, 0.98), rgba(244, 236, 229, 0.96));
+                backdrop-filter: blur(14px);
+                -webkit-backdrop-filter: blur(14px);
+                border-radius: 16px;
+                padding: 6px;
+                box-shadow: 0 16px 32px rgba(86, 66, 54, 0.18);
+                border: 1px solid rgba(141, 110, 99, 0.16);
+                min-width: 146px;
+            }
+            .fitly-compact-dropdown.open {
+                display: flex;
+            }
+
+            .fitly-compact-dropdown-item {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                padding: 5px 10px 5px 5px;
+                color: #5c473d;
+                font-size: 12px;
+                font-weight: 700;
+                font-family: 'Manrope', 'Avenir Next', 'Segoe UI', sans-serif;
+                border: 1px solid transparent;
+                border-radius: 999px;
+                cursor: pointer;
+                white-space: nowrap;
+                background: rgba(255, 250, 246, 0.78);
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+                transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+                line-height: 1.2;
+            }
+            .fitly-compact-dropdown-item:hover {
+                background: rgba(246, 239, 232, 0.98);
+                border-color: rgba(141, 110, 99, 0.14);
+                transform: translateX(-1px);
+            }
+        `;
+    }
+
+    // ==========================================
+    // CLEANUP — Remove buttons from previous page (SPA navigation)
+    // ==========================================
+
+    function cleanupExistingButtons() {
+        document.querySelectorAll('[data-fitly-shadow-host]').forEach(el => el.remove());
+        document.querySelectorAll('[data-fitly-attached]').forEach(el => {
+            delete el.dataset.fitlyAttached;
+        });
+    }
+
     // ==========================================
     // WAIT FOR FASHION PAGE DETECTION
     // ==========================================
 
-    /**
-     * Chờ detect_fashion_page.js chạy xong, rồi mới quyết định scan.
-     * Retry up to 20 lần, mỗi lần 250ms (tổng 5s) — đủ cho SPA/React pages.
-     *
-     * FIX [Bug #3]: Tăng timeout từ 10×200ms → 20×250ms để handle SPA cần 3s+ để render DOM.
-     */
     function waitForFashionDetection(callback) {
         let attempts = 0;
         const maxAttempts = 20;
 
         function check() {
             if (typeof window.__fitlyIsFashionPage !== 'undefined') {
+
                 callback(window.__fitlyIsFashionPage);
                 return;
             }
@@ -93,19 +392,84 @@
             if (attempts < maxAttempts) {
                 setTimeout(check, 250);
             } else {
-                // Fallback: gọi detector trực tiếp nếu available, hoặc false
+
                 const fallback = typeof window.__fitlyDetectFashionPage === 'function'
                     ? window.__fitlyDetectFashionPage()
                     : false;
+
                 callback(fallback);
             }
         }
         check();
     }
 
-    waitForFashionDetection(async (isFashion) => {
-        if (!isFashion) return;
+    // ==========================================
+    // INITIAL + SPA NAVIGATION HANDLER
+    // ==========================================
+
+    function hasGenericProductSignals() {
+        try {
+            const path = window.location.pathname || '';
+            if (/(^|\/)(product|products|item|shop|p)(\/|$|-)/i.test(path)) return true;
+
+            if (document.querySelector('meta[property="og:type"][content="product"]')) return true;
+            if (document.querySelector('[itemtype*="schema.org/Product"]')) return true;
+            if (document.querySelector('[class*="product"], [id*="product"], [data-product]')) return true;
+            if (document.querySelector('button[name="add"], button[id*="add"], [data-add-to-cart], [class*="add-to-cart"]')) return true;
+
+            const largeImages = Array.from(document.querySelectorAll('img')).filter(img => {
+                const rect = img.getBoundingClientRect();
+                return rect.width >= 220 && rect.height >= 220;
+            });
+            return largeImages.length >= 2;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    async function handleFashionDetectionResult(isFashion) {
+        const isProductPage = window.__fitlyIsProductPage === true;
+        const isGenericProductPage = hasGenericProductSignals();
+        window.__fitlyIsGenericProductPage = isGenericProductPage;
+        const shouldShowButtons = isFashion || isProductPage || isGenericProductPage;
+
+
+        if (!shouldShowButtons) {
+
+            if (hoverButtonsInitialized) {
+                cleanupExistingButtons();
+                hoverButtonsInitialized = false;
+            }
+            return;
+        }
         await loadLocale();
+        cleanupExistingButtons();
+        currentInitUrl = window.location.href;
+        hoverButtonsInitialized = true;
+
+        initHoverButtons();
+    }
+
+    // Initial detection
+    waitForFashionDetection(handleFashionDetectionResult);
+
+    // Listen for SPA navigation re-detection
+    window.addEventListener('fitly:fashion-detection-ready', (e) => {
+        const isFashion = e.detail?.isFashion ?? false;
+        handleFashionDetectionResult(isFashion);
+    });
+
+    // Re-render hover controls immediately when locale changes in extension settings.
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName !== 'local' || !changes.extension_locale) return;
+
+        const nextLocale = changes.extension_locale.newValue;
+        if (!nextLocale || nextLocale === currentLocale) return;
+
+        currentLocale = nextLocale;
+        if (!hoverButtonsInitialized) return;
+
+        cleanupExistingButtons();
         initHoverButtons();
     });
 
@@ -114,388 +478,649 @@
     // ==========================================
 
     function initHoverButtons() {
-        // ==========================================
-        // CONSTANTS
-        // ==========================================
 
-        const COMPACT_THRESHOLD = 250; // px — ảnh nhỏ hơn dùng compact mode
-        const MIN_IMAGE_SIZE = 120;    // px — ảnh quá nhỏ không hiện nút
+        const COMPACT_THRESHOLD = 250;
+        const MIN_IMAGE_SIZE = 120;
 
-        // ==========================================
-        // STYLES
-        // ==========================================
-        const style = document.createElement('style');
-        style.textContent = `
-            /* ===== FULL MODE: 2 buttons ===== */
-            .fitly-hover-container {
-                position: absolute;
-                z-index: 2147483646;
-                display: flex;
-                flex-direction: column;
-                gap: 4px;
-                top: 8px;
-                right: 8px;
-                opacity: 0;
-                transition: opacity 0.2s ease;
-                pointer-events: none;
-            }
-            .fitly-hover-container-visible {
-                opacity: 1 !important;
-                pointer-events: all !important;
-            }
-            .fitly-hover-btn {
-                display: flex;
-                align-items: center;
-                gap: 4px;
-                padding: 5px 10px;
-                color: white;
-                font-size: 11px;
-                font-weight: 600;
-                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-                border: none;
-                border-radius: 16px;
-                cursor: pointer;
-                white-space: nowrap;
-                pointer-events: all;
-                transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
-                line-height: 1.2;
-                backdrop-filter: blur(8px);
-                -webkit-backdrop-filter: blur(8px);
-            }
-            .fitly-hover-btn:hover {
-                transform: scale(1.05);
-            }
-            .fitly-btn-tryon {
-                background: linear-gradient(135deg, rgba(124,58,237,0.9), rgba(219,39,119,0.9));
-                box-shadow: 0 2px 10px rgba(124,58,237,0.45);
-            }
-            .fitly-btn-tryon:hover {
-                box-shadow: 0 4px 14px rgba(124,58,237,0.6);
-            }
-            .fitly-btn-wardrobe {
-                background: linear-gradient(135deg, rgba(14,165,233,0.9), rgba(99,102,241,0.9));
-                box-shadow: 0 2px 10px rgba(14,165,233,0.40);
-            }
-            .fitly-btn-wardrobe:hover {
-                box-shadow: 0 4px 14px rgba(14,165,233,0.6);
-            }
-            .fitly-img-wrapper {
-                position: relative !important;
-            }
+        // FIX #4: Track base URLs to deduplicate images (same photo at different sizes)
+        const processedBaseUrls = new Set();
 
-            /* ===== COMPACT MODE: single Fitly icon button ===== */
-            .fitly-compact-trigger {
-                position: absolute;
-                z-index: 2147483646;
-                top: 6px;
-                right: 6px;
-                width: 28px;
-                height: 28px;
-                border-radius: 50%;
-                border: none;
-                background: linear-gradient(135deg, rgba(124,58,237,0.92), rgba(219,39,119,0.92));
-                box-shadow: 0 2px 8px rgba(124,58,237,0.5);
-                cursor: pointer;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                font-size: 14px;
-                line-height: 1;
-                opacity: 0;
-                transition: opacity 0.2s ease, transform 0.15s ease;
-                pointer-events: none;
-                backdrop-filter: blur(8px);
-                -webkit-backdrop-filter: blur(8px);
-            }
-            .fitly-compact-trigger-visible {
-                opacity: 1 !important;
-                pointer-events: all !important;
-            }
-            .fitly-compact-trigger:hover {
-                transform: scale(1.12);
-                box-shadow: 0 4px 12px rgba(124,58,237,0.65);
-            }
-
-            /* ===== COMPACT DROPDOWN ===== */
-            .fitly-compact-dropdown {
-                position: absolute;
-                top: 32px;
-                right: 0;
-                display: none;
-                flex-direction: column;
-                gap: 3px;
-                background: rgba(30, 30, 40, 0.92);
-                backdrop-filter: blur(12px);
-                -webkit-backdrop-filter: blur(12px);
-                border-radius: 10px;
-                padding: 4px;
-                box-shadow: 0 4px 16px rgba(0,0,0,0.3);
-                z-index: 2147483647;
-                min-width: 110px;
-            }
-            .fitly-compact-dropdown.fitly-dropdown-open {
-                display: flex;
-            }
-            .fitly-compact-dropdown-item {
-                display: flex;
-                align-items: center;
-                gap: 6px;
-                padding: 6px 10px;
-                color: white;
-                font-size: 11px;
-                font-weight: 500;
-                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-                border: none;
-                border-radius: 7px;
-                cursor: pointer;
-                white-space: nowrap;
-                background: transparent;
-                transition: background 0.15s ease;
-                line-height: 1.2;
-            }
-            .fitly-compact-dropdown-item:hover {
-                background: rgba(255,255,255,0.12);
-            }
-        `;
-        document.head.appendChild(style);
+        /**
+         * FIX #3: Block slider pointer events on button elements.
+         * Sliders (Flickity/Swiper/native) listen mousedown/touchstart on whole container.
+         * Without this, clicking the button triggers a swipe instead.
+         */
+        function blockSliderEvents(btnElement) {
+            ['mousedown', 'touchstart', 'pointerdown'].forEach(evt => {
+                btnElement.addEventListener(evt, (e) => {
+                    e.stopPropagation();
+                }, { capture: true });
+            });
+        }
 
         // ==========================================
-        // BUTTON FACTORY — FULL MODE
+        // SHADOW DOM BUTTON FACTORY — FULL MODE
         // ==========================================
 
-        function createFullButtonContainer(imageUrl, pageUrl) {
+        /**
+         * Create a Shadow DOM host with full-mode buttons (Try On + Wardrobe).
+         * Shadow DOM ensures COMPLETE CSS isolation from website styles.
+         */
+        function createFullButtonShadow(imageUrl, pageUrl, sourceElement) {
+            const host = document.createElement('div');
+            host.setAttribute('data-fitly-shadow-host', '1');
+            host.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;z-index:2147483647;pointer-events:none;';
+
+            const shadow = host.attachShadow({ mode: 'closed' });
+
+            // Inject all styles into shadow — completely isolated
+            const styleEl = document.createElement('style');
+            styleEl.textContent = getShadowStyles();
+            shadow.appendChild(styleEl);
+
+            // Container for buttons
             const container = document.createElement('div');
             container.className = 'fitly-hover-container';
-            container.dataset.fitlyBtnContainer = '1';
 
-            // STEP 1: Nút "Thử đồ"
+            // BUTTON 1: Try On
             const tryOnBtn = document.createElement('button');
             tryOnBtn.className = 'fitly-hover-btn fitly-btn-tryon';
-            tryOnBtn.innerHTML = `👗 ${tBtn('try_on')}`;
+            tryOnBtn.innerHTML = renderActionContent('tryOn', tBtn('try_on'));
             tryOnBtn.title = tBtn('tooltip_try');
+
+            // FIX #3: Block slider from capturing pointer events on button
+            blockSliderEvents(tryOnBtn);
 
             tryOnBtn.addEventListener('click', async (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-
-                tryOnBtn.innerHTML = `⏳ ${tBtn('loading')}`;
+                e.stopImmediatePropagation(); // FIX #1: Block slider + lightbox handlers
+                tryOnBtn.innerHTML = renderActionContent('loading', tBtn('loading'));
                 tryOnBtn.style.opacity = '0.7';
 
                 try {
-                    // FIX: Timeout safety — avoid hang when SW doesn't respond
-                    await Promise.race([
-                        chrome.runtime.sendMessage({
+                    const timeoutId = setTimeout(() => { }, 5000);
+                    try {
+                        const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl);
+                        await chrome.runtime.sendMessage({
                             type: 'CONTEXT_TRYON_IMAGE',
                             data: {
-                                srcUrl: imageUrl,
+                                srcUrl: resolved.transferUrl,
+                                originalUrl: resolved.originalUrl,
                                 pageUrl: pageUrl || window.location.href,
                             }
-                        }),
-                        new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 5000))
-                    ]);
+                        });
+                    } finally {
+                        clearTimeout(timeoutId);
+                    }
                 } catch (err) {
                     console.warn('[Fitly] Failed to send CONTEXT_TRYON_IMAGE:', err);
+                    if (err?.message?.includes('Extension context invalidated') ||
+                        err?.message?.includes('Could not establish connection')) {
+                        tryOnBtn.innerHTML = renderActionContent('error', tBtn('reload_page'));
+                        tryOnBtn.style.background = 'linear-gradient(180deg, #fff3f2, #ffe7e4)';
+                        tryOnBtn.style.color = '#b42318';
+                        tryOnBtn.style.borderColor = 'rgba(180, 35, 24, 0.18)';
+                        return;
+                    }
                 }
 
                 setTimeout(() => {
-                    tryOnBtn.innerHTML = `👗 ${tBtn('try_on')}`;
+                    tryOnBtn.innerHTML = renderActionContent('tryOn', tBtn('try_on'));
                     tryOnBtn.style.opacity = '1';
+                    tryOnBtn.style.background = '';
+                    tryOnBtn.style.color = '';
+                    tryOnBtn.style.borderColor = '';
                 }, 2000);
             });
 
-            // STEP 2: Nút "Thêm vào tủ đồ"
+            // BUTTON 2: Wardrobe
             const wardrobeBtn = document.createElement('button');
             wardrobeBtn.className = 'fitly-hover-btn fitly-btn-wardrobe';
-            wardrobeBtn.innerHTML = `🗂️ ${tBtn('add_wardrobe')}`;
+            wardrobeBtn.innerHTML = renderActionContent('wardrobe', tBtn('add_wardrobe'));
             wardrobeBtn.title = tBtn('tooltip_wardrobe');
+
+            // FIX #3: Block slider from capturing pointer events on button
+            blockSliderEvents(wardrobeBtn);
 
             wardrobeBtn.addEventListener('click', async (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-
-                wardrobeBtn.innerHTML = `⏳ ${tBtn('adding')}`;
+                e.stopImmediatePropagation(); // FIX #1: Block slider + lightbox handlers
+                wardrobeBtn.innerHTML = renderActionContent('loading', tBtn('adding'));
                 wardrobeBtn.style.opacity = '0.7';
 
                 try {
-                    // FIX: Timeout safety — avoid hang when SW doesn't respond
-                    await Promise.race([
-                        chrome.runtime.sendMessage({
+                    const timeoutId = setTimeout(() => { }, 5000);
+                    try {
+                        const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl);
+                        await chrome.runtime.sendMessage({
                             type: 'CONTEXT_ADD_WARDROBE',
                             data: {
-                                srcUrl: imageUrl,
+                                srcUrl: resolved.transferUrl,
+                                originalUrl: resolved.originalUrl,
                                 pageUrl: pageUrl || window.location.href,
                             }
-                        }),
-                        new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 5000))
-                    ]);
+                        });
+                    } finally {
+                        clearTimeout(timeoutId);
+                    }
                 } catch (err) {
                     console.warn('[Fitly] Failed to send CONTEXT_ADD_WARDROBE:', err);
+                    if (err?.message?.includes('Extension context invalidated') ||
+                        err?.message?.includes('Could not establish connection')) {
+                        wardrobeBtn.innerHTML = renderActionContent('error', tBtn('reload_page'));
+                        wardrobeBtn.style.background = 'linear-gradient(180deg, #fff3f2, #ffe7e4)';
+                        wardrobeBtn.style.color = '#b42318';
+                        wardrobeBtn.style.borderColor = 'rgba(180, 35, 24, 0.18)';
+                        return;
+                    }
                 }
 
                 setTimeout(() => {
-                    wardrobeBtn.innerHTML = `✅ ${tBtn('added')}`;
+                    wardrobeBtn.innerHTML = renderActionContent('success', tBtn('added'));
                     wardrobeBtn.style.opacity = '1';
                 }, 500);
-
                 setTimeout(() => {
-                    wardrobeBtn.innerHTML = `🗂️ ${tBtn('add_wardrobe')}`;
+                    wardrobeBtn.innerHTML = renderActionContent('wardrobe', tBtn('add_wardrobe'));
+                    wardrobeBtn.style.background = '';
+                    wardrobeBtn.style.color = '';
+                    wardrobeBtn.style.borderColor = '';
                 }, 2500);
             });
 
             container.appendChild(tryOnBtn);
             container.appendChild(wardrobeBtn);
-            return container;
+            shadow.appendChild(container);
+
+            return { host, shadow, container };
         }
 
         // ==========================================
-        // BUTTON FACTORY — COMPACT MODE
+        // SHADOW DOM BUTTON FACTORY — COMPACT MODE
         // ==========================================
 
-        function createCompactButton(imageUrl, pageUrl) {
-            const wrapper = document.createElement('div');
-            wrapper.dataset.fitlyBtnContainer = '1';
-            wrapper.style.cssText = 'position:absolute;top:0;right:0;z-index:2147483646;';
+        function createCompactButtonShadow(imageUrl, pageUrl, sourceElement) {
+            const host = document.createElement('div');
+            host.setAttribute('data-fitly-shadow-host', '1');
+            host.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;z-index:2147483647;pointer-events:none;';
 
-            // STEP 1: Trigger button (Fitly icon)
+            const shadow = host.attachShadow({ mode: 'closed' });
+
+            const styleEl = document.createElement('style');
+            styleEl.textContent = getShadowStyles();
+            shadow.appendChild(styleEl);
+
+            // Wrapper for trigger + dropdown
+            const wrapper = document.createElement('div');
+            wrapper.style.cssText = 'position:absolute;top:6px;right:6px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none;';
+
+            // Trigger button (Fitly icon)
             const trigger = document.createElement('button');
             trigger.className = 'fitly-compact-trigger';
-            trigger.innerHTML = '👗';
+            trigger.innerHTML = renderTriggerContent();
             trigger.title = 'Fitly';
 
-            // STEP 2: Dropdown menu
+            // Dropdown menu
             const dropdown = document.createElement('div');
             dropdown.className = 'fitly-compact-dropdown';
+
+            let closeDropdownTimer = null;
+
+            function clearCloseDropdownTimer() {
+                if (closeDropdownTimer) {
+                    clearTimeout(closeDropdownTimer);
+                    closeDropdownTimer = null;
+                }
+            }
+
+            function closeDropdown() {
+                clearCloseDropdownTimer();
+                dropdown.classList.remove('open');
+            }
+
+            function scheduleCloseDropdown() {
+                clearCloseDropdownTimer();
+                closeDropdownTimer = window.setTimeout(() => {
+                    dropdown.classList.remove('open');
+                    closeDropdownTimer = null;
+                }, 160);
+            }
+
+            function keepCompactMenuAlive() {
+                clearCloseDropdownTimer();
+                trigger.classList.add('visible');
+            }
 
             // Try On action
             const tryOnItem = document.createElement('button');
             tryOnItem.className = 'fitly-compact-dropdown-item';
-            tryOnItem.innerHTML = `👗 ${tBtn('try_on')}`;
+            tryOnItem.innerHTML = renderActionContent('tryOn', tBtn('try_on'));
 
+            blockSliderEvents(tryOnItem);
             tryOnItem.addEventListener('click', async (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                tryOnItem.innerHTML = `⏳ ${tBtn('loading')}`;
+                e.stopImmediatePropagation(); // FIX #1
+                tryOnItem.innerHTML = renderActionContent('loading', tBtn('loading'));
                 try {
-                    // FIX: Timeout safety — avoid hang when SW doesn't respond
-                    await Promise.race([
-                        chrome.runtime.sendMessage({
+                    const timeoutId = setTimeout(() => { }, 5000);
+                    try {
+                        const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl);
+                        await chrome.runtime.sendMessage({
                             type: 'CONTEXT_TRYON_IMAGE',
-                            data: { srcUrl: imageUrl, pageUrl: pageUrl || window.location.href }
-                        }),
-                        new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 5000))
-                    ]);
+                            data: {
+                                srcUrl: resolved.transferUrl,
+                                originalUrl: resolved.originalUrl,
+                                pageUrl: pageUrl || window.location.href
+                            }
+                        });
+                    } finally {
+                        clearTimeout(timeoutId);
+                    }
                 } catch (err) {
                     console.warn('[Fitly] Failed to send CONTEXT_TRYON_IMAGE:', err);
+                    if (err?.message?.includes('Extension context invalidated') ||
+                        err?.message?.includes('Could not establish connection')) {
+                        tryOnItem.innerHTML = renderActionContent('error', tBtn('reload_page'));
+                        return;
+                    }
                 }
                 setTimeout(() => {
-                    tryOnItem.innerHTML = `👗 ${tBtn('try_on')}`;
-                    dropdown.classList.remove('fitly-dropdown-open');
+                    tryOnItem.innerHTML = renderActionContent('tryOn', tBtn('try_on'));
+                    closeDropdown();
                 }, 1500);
             });
 
             // Wardrobe action
             const wardrobeItem = document.createElement('button');
             wardrobeItem.className = 'fitly-compact-dropdown-item';
-            wardrobeItem.innerHTML = `🗂️ ${tBtn('add_wardrobe')}`;
+            wardrobeItem.innerHTML = renderActionContent('wardrobe', tBtn('add_wardrobe'));
 
+            blockSliderEvents(wardrobeItem);
             wardrobeItem.addEventListener('click', async (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                wardrobeItem.innerHTML = `⏳ ${tBtn('adding')}`;
+                e.stopImmediatePropagation(); // FIX #1
+                wardrobeItem.innerHTML = renderActionContent('loading', tBtn('adding'));
                 try {
-                    // FIX: Timeout safety — avoid hang when SW doesn't respond
-                    await Promise.race([
-                        chrome.runtime.sendMessage({
+                    const timeoutId = setTimeout(() => { }, 5000);
+                    try {
+                        const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl);
+                        await chrome.runtime.sendMessage({
                             type: 'CONTEXT_ADD_WARDROBE',
-                            data: { srcUrl: imageUrl, pageUrl: pageUrl || window.location.href }
-                        }),
-                        new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 5000))
-                    ]);
+                            data: {
+                                srcUrl: resolved.transferUrl,
+                                originalUrl: resolved.originalUrl,
+                                pageUrl: pageUrl || window.location.href
+                            }
+                        });
+                    } finally {
+                        clearTimeout(timeoutId);
+                    }
                 } catch (err) {
                     console.warn('[Fitly] Failed to send CONTEXT_ADD_WARDROBE:', err);
+                    if (err?.message?.includes('Extension context invalidated') ||
+                        err?.message?.includes('Could not establish connection')) {
+                        wardrobeItem.innerHTML = renderActionContent('error', tBtn('reload_page'));
+                        return;
+                    }
                 }
                 setTimeout(() => {
-                    wardrobeItem.innerHTML = `✅ ${tBtn('added')}`;
+                    wardrobeItem.innerHTML = renderActionContent('success', tBtn('added'));
                 }, 400);
                 setTimeout(() => {
-                    wardrobeItem.innerHTML = `🗂️ ${tBtn('add_wardrobe')}`;
-                    dropdown.classList.remove('fitly-dropdown-open');
+                    wardrobeItem.innerHTML = renderActionContent('wardrobe', tBtn('add_wardrobe'));
+                    closeDropdown();
                 }, 2000);
             });
 
             dropdown.appendChild(tryOnItem);
             dropdown.appendChild(wardrobeItem);
 
-            // STEP 3: Toggle dropdown on click
+            // Toggle dropdown on click
+            blockSliderEvents(trigger);
             trigger.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                dropdown.classList.toggle('fitly-dropdown-open');
+                e.stopImmediatePropagation(); // FIX #1
+                clearCloseDropdownTimer();
+                dropdown.classList.toggle('open');
             });
 
-            // Close dropdown when leaving the wrapper
-            wrapper.addEventListener('mouseleave', () => {
-                dropdown.classList.remove('fitly-dropdown-open');
+            [trigger, dropdown].forEach((node) => {
+                node.addEventListener('mouseenter', keepCompactMenuAlive);
+                node.addEventListener('mouseleave', scheduleCloseDropdown);
             });
 
             wrapper.appendChild(trigger);
             wrapper.appendChild(dropdown);
-            return { wrapper, trigger };
+            shadow.appendChild(wrapper);
+
+            return { host, shadow, trigger, wrapper, keepCompactMenuAlive, closeDropdown };
+        }
+
+        async function resolveImageForTransfer(imageUrl, sourceElement, sourcePageUrl = window.location.href) {
+            const originalUrl = imageUrl;
+            if (!imageUrl) return { transferUrl: imageUrl, originalUrl };
+            if (imageUrl.startsWith('data:')) return { transferUrl: imageUrl, originalUrl };
+
+            if (sourceElement?.tagName === 'IMG') {
+                const fromCanvas = imageElementToDataUrl(sourceElement);
+                if (fromCanvas) return { transferUrl: fromCanvas, originalUrl };
+            }
+
+            if (imageUrl.startsWith('blob:')) {
+                try {
+                    const response = await fetch(imageUrl);
+                    if (response.ok) {
+                        const blob = await response.blob();
+                        const dataUrl = await blobToDataUrl(blob);
+                        return { transferUrl: dataUrl || imageUrl, originalUrl };
+                    }
+                } catch (_) { /* noop */ }
+                return { transferUrl: imageUrl, originalUrl };
+            }
+
+            if (imageUrl.startsWith('http')) {
+                const fetched = await fetchUrlToDataUrl(imageUrl, sourcePageUrl);
+                if (fetched) return { transferUrl: fetched, originalUrl };
+            }
+
+            return { transferUrl: imageUrl, originalUrl };
+        }
+
+        function imageElementToDataUrl(imgEl) {
+            if (!imgEl || imgEl.tagName !== 'IMG') return null;
+            if (!imgEl.complete || !imgEl.naturalWidth || !imgEl.naturalHeight) return null;
+            try {
+                const maxDim = 1600;
+                const scale = Math.min(maxDim / imgEl.naturalWidth, maxDim / imgEl.naturalHeight, 1);
+                const w = Math.max(1, Math.round(imgEl.naturalWidth * scale));
+                const h = Math.max(1, Math.round(imgEl.naturalHeight * scale));
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return null;
+                ctx.drawImage(imgEl, 0, 0, w, h);
+                return canvas.toDataURL('image/jpeg', 0.9);
+            } catch (_) {
+                return null;
+            }
+        }
+
+        async function fetchUrlToDataUrl(url, referrerUrl) {
+            try {
+                const response = await fetch(url, {
+                    credentials: 'include',
+                    referrer: referrerUrl,
+                    referrerPolicy: 'strict-origin-when-cross-origin'
+                });
+                if (!response.ok) return null;
+                const blob = await response.blob();
+                if (!blob.type.startsWith('image/')) return null;
+                if (blob.size > 10 * 1024 * 1024) return null;
+                return await blobToDataUrl(blob);
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function blobToDataUrl(blob) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+            });
         }
 
         // ==========================================
         // IMAGE DETECTION & ATTACHMENT
         // ==========================================
 
-        /** Lấy URL ảnh từ element (img src hoặc CSS background-image) */
+        /**
+         * FIX #6: Normalize image URL for Shopify CDN compatibility.
+         * - Protocol-relative // → https://
+         * - .heic → .jpg (Shopify CDN auto-converts)
+         * - Request width=800 (high quality but not excessive)
+         */
+        function normalizeImageUrl(url) {
+            if (!url) return url;
+            // Fix protocol-relative URL
+            if (url.startsWith('//')) {
+                url = 'https:' + url;
+            }
+            // Shopify CDN: request jpg instead of heic
+            if (url.includes('.heic')) {
+                url = url.replace('.heic', '.jpg');
+            }
+            return url;
+        }
+
+        /**
+         * FIX #4: Extract base URL for deduplication.
+         * Strips query params (width=1456 vs width=138 are the same image).
+         */
+        function getBaseImageUrl(url) {
+            if (!url) return '';
+            return url.replace(/\?.*$/, '');
+        }
+
+        function extractLargestSrcFromSrcset(srcset) {
+            if (!srcset) return '';
+            const candidates = srcset.split(',')
+                .map(part => part.trim().split(/\s+/))
+                .filter(part => part[0]);
+            if (candidates.length === 0) return '';
+
+            let bestUrl = candidates[0][0];
+            let bestScore = 0;
+            for (const [url, descriptor] of candidates) {
+                if (!url) continue;
+                let score = 0;
+                if (descriptor && descriptor.endsWith('w')) {
+                    score = parseInt(descriptor, 10) || 0;
+                } else if (descriptor && descriptor.endsWith('x')) {
+                    score = Math.round((parseFloat(descriptor) || 0) * 1000);
+                }
+                if (score >= bestScore) {
+                    bestScore = score;
+                    bestUrl = url;
+                }
+            }
+            return bestUrl;
+        }
+
+        /**
+         * Lấy URL ảnh từ element (img src hoặc CSS background-image)
+         * Ưu tiên data-src/data-lazy/data-original cho lazy-loaded images
+         * FIX #6: All URLs normalized (protocol-relative, .heic format)
+         */
         function getImageUrl(el) {
             if (el.tagName === 'IMG') {
-                const src = el.currentSrc || el.src || el.dataset.src || '';
-                if (src && src.startsWith('http')) return src;
+                const current = el.currentSrc || el.src || '';
+                if (current && (current.startsWith('http') || current.startsWith('//')) && !isPlaceholderUrl(current)) {
+                    return normalizeImageUrl(current);
+                }
+
+                const lazySrc = el.dataset.src || el.dataset.lazySrc
+                    || el.dataset.lazy || el.dataset.original
+                    || el.dataset.thumbSrc || '';
+                if (lazySrc && (lazySrc.startsWith('http') || lazySrc.startsWith('//'))) {
+                    return normalizeImageUrl(lazySrc);
+                }
+
+                const lazySrcset = el.dataset.srcset || el.dataset.srcSet
+                    || el.dataset.lazySrcset || el.dataset.lazySrcSet
+                    || el.getAttribute('data-srcset') || el.getAttribute('data-srcSet')
+                    || el.getAttribute('data-lazy-srcset') || el.getAttribute('data-lazy-srcSet');
+                if (lazySrcset) {
+                    const srcsetUrl = extractLargestSrcFromSrcset(lazySrcset);
+                    if (srcsetUrl) {
+                        return normalizeImageUrl(srcsetUrl);
+                    }
+                }
+
+                const srcset = el.getAttribute('srcset');
+                if (srcset) {
+                    const srcsetUrl = extractLargestSrcFromSrcset(srcset);
+                    if (srcsetUrl) {
+                        return normalizeImageUrl(srcsetUrl);
+                    }
+                }
+
+                const src = el.currentSrc || el.src || '';
+                if (src && (src.startsWith('http') || src.startsWith('//')) && !isPlaceholderUrl(src)) {
+                    return normalizeImageUrl(src);
+                }
             }
             const bg = window.getComputedStyle(el).backgroundImage;
             if (bg && bg !== 'none') {
                 const match = bg.match(/url\(["']?([^"')]+)["']?\)/);
-                if (match && match[1].startsWith('http')) {
-                    return match[1];
+                if (match && (match[1].startsWith('http') || match[1].startsWith('//')) && !isPlaceholderUrl(match[1])) {
+                    return normalizeImageUrl(match[1]);
                 }
             }
             return null;
         }
 
+        function isPlaceholderUrl(url) {
+            return /\b(lazy|placeholder|loading|spinner|blank|pixel|spacer|transparent)\b/i.test(url);
+        }
+
+        /**
+         * FIX #8: Check if element is inside a video context.
+         * Prevents floating buttons from appearing on video elements,
+         * video posters, video thumbnails, and video player containers.
+         */
+        function isInsideVideoContext(el) {
+            // Direct: element is a <video>
+            if (el.tagName === 'VIDEO') return true;
+
+            // Poster image of a <video> element (img with same src as video poster)
+            if (el.tagName === 'IMG') {
+                const closestVideo = el.parentElement?.querySelector('video');
+                if (closestVideo && closestVideo.poster && el.src === closestVideo.poster) {
+                    return true;
+                }
+            }
+
+            // Climb DOM: check if any ancestor is a video-related container
+            let parent = el.parentElement;
+            let depth = 0;
+            while (parent && parent !== document.body && depth < 8) {
+                // Direct video parent
+                if (parent.tagName === 'VIDEO') return true;
+
+                // Common video player selectors
+                const cl = parent.className || '';
+                const id = parent.id || '';
+                const combined = (cl + ' ' + id).toLowerCase();
+
+                if (
+                    combined.includes('video') ||
+                    combined.includes('player') ||
+                    combined.includes('youtube') ||
+                    combined.includes('vimeo') ||
+                    combined.includes('wistia') ||
+                    combined.includes('jwplayer') ||
+                    combined.includes('plyr') ||
+                    combined.includes('html5-video') ||
+                    combined.includes('video-js') ||
+                    combined.includes('mejs') ||
+                    combined.includes('flowplayer')
+                ) {
+                    // Confirm: must also contain a <video> or <iframe> to avoid false positives
+                    if (
+                        parent.querySelector('video') ||
+                        parent.querySelector('iframe[src*="youtube"]') ||
+                        parent.querySelector('iframe[src*="vimeo"]') ||
+                        parent.querySelector('iframe[src*="wistia"]')
+                    ) {
+                        return true;
+                    }
+                }
+
+                // Data attributes indicating video
+                if (
+                    parent.hasAttribute('data-video-id') ||
+                    parent.hasAttribute('data-video-url') ||
+                    parent.hasAttribute('data-ytid') ||
+                    parent.hasAttribute('data-vimeo-id')
+                ) {
+                    return true;
+                }
+
+                parent = parent.parentElement;
+                depth++;
+            }
+
+            return false;
+        }
+
         function attachHoverButton(el) {
-            // Không gắn 2 lần
             if (el.dataset.fitlyAttached) return;
             el.dataset.fitlyAttached = '1';
 
+            const imgSrc = (el.currentSrc || el.src || el.dataset.src || '').slice(-60);
+
+            // FIX #8: Skip images inside video contexts (video players, posters, thumbnails)
+            if (isInsideVideoContext(el)) {
+                return;
+            }
+
             // L3 Filter: kiểm tra ảnh có phải quần áo không
             if (typeof window.__fitlyIsLikelyClothingImage === 'function') {
-                if (!window.__fitlyIsLikelyClothingImage(el)) return;
+                if (!window.__fitlyIsLikelyClothingImage(el)) {
+
+                    return;
+                }
             }
 
             const imageUrl = getImageUrl(el);
-            if (!imageUrl) return;
+            if (!imageUrl) {
 
-            // Check dimensions — skip images that are too small
+                return;
+            }
+
             const rect = el.getBoundingClientRect();
-            if (rect.width < MIN_IMAGE_SIZE || rect.height < MIN_IMAGE_SIZE) {
-                // FIX [Bug #2]: Lazy-loaded images có BoundingClientRect=0 khi chưa load
-                // → Đăng ký load event để retry sau khi ảnh render đầy đủ
+
+            // FIX #4: Skip thumbnails — rendered width/height < 200px
+            if (rect.width < 200 || rect.height < 200) {
+
                 if (el.tagName === 'IMG' && !el.complete && (rect.width === 0 || rect.height === 0)) {
                     el.addEventListener('load', () => {
-                        delete el.dataset.fitlyAttached; // Reset để có thể attach lại
+                        delete el.dataset.fitlyAttached;
                         attachHoverButton(el);
                     }, { once: true });
                 }
                 return;
             }
 
+            // FIX #4: Skip images in hidden modals/lightboxes
+            if (el.closest('[aria-hidden="true"], .modal, [style*="display: none"], [style*="display:none"]')) {
+                return;
+            }
+
+            // FIX #4: Deduplicate by base URL (same image at different sizes)
+            const baseUrl = getBaseImageUrl(imageUrl);
+            if (processedBaseUrls.has(baseUrl)) {
+                return;
+            }
+            processedBaseUrls.add(baseUrl);
+
+            // FIX #4: Shopify-specific — skip if URL width param < 300 (thumbnail)
+            const widthMatch = imageUrl.match(/width=(\d+)/);
+            if (widthMatch && parseInt(widthMatch[1]) < 300) {
+                return;
+            }
+
             // STEP 1: Find best anchor element for button placement
-            // Prefer a parent that already has position:relative and contains the image
+            // FIX #2: Smarter container finding — climb DOM to escape overflow:hidden
             let anchor = el;
 
-            // FIX [Bug #5]: Expand anchor detection — handle <a>, <picture>, <figure>,
-            // và cả <div> wrapper bất kỳ có overflow:hidden (pattern phổ biến trên Shopee/Lazada)
             const parent = el.parentElement;
             if (parent) {
                 if (parent.tagName === 'A' || parent.tagName === 'PICTURE' || parent.tagName === 'FIGURE') {
@@ -503,17 +1128,12 @@
                     if (anchor.dataset.fitlyAttached) return;
                     anchor.dataset.fitlyAttached = '1';
                 } else {
-                    // Check nếu parent div/span có overflow:hidden → dùng parent làm anchor
-                    // để tránh buttons bị clipped
-                    try {
-                        const parentOv = window.getComputedStyle(parent).overflow;
-                        if (parentOv === 'hidden' || parentOv === 'clip') {
-                            anchor = parent;
-                            if (anchor.dataset.fitlyAttached) return;
-                            anchor.dataset.fitlyAttached = '1';
-                        }
-                    } catch (e) {
-                        // getComputedStyle failed — skip
+                    // FIX #2: Find safe container by climbing DOM tree
+                    let safeContainer = findSafeContainer(el);
+                    if (safeContainer && safeContainer !== el) {
+                        anchor = safeContainer;
+                        if (anchor.dataset.fitlyAttached) return;
+                        anchor.dataset.fitlyAttached = '1';
                     }
                 }
             }
@@ -524,17 +1144,14 @@
                 anchor.style.position = 'relative';
             }
 
-            // STEP 3: Fix overflow:hidden on anchor itself + ancestors (up to 5 levels)
-            // FIX [Bug #1]: Bắt đầu từ chính anchor (không phải anchor.parentElement)
-            // Shopee/Lazada thường có overflow:hidden trực tiếp trên <a> hoặc card container
+            // STEP 3: Fix overflow:hidden on anchor + ancestors (up to 5 levels)
+            // Shadow DOM host has position:absolute inside anchor, needs to be visible
             try {
                 const anchorOv = window.getComputedStyle(anchor).overflow;
                 if (anchorOv === 'hidden' || anchorOv === 'clip') {
                     anchor.style.overflow = 'visible';
                 }
-            } catch (e) {
-                // getComputedStyle failed — skip
-            }
+            } catch (e) { /* skip */ }
 
             let parentEl = anchor.parentElement;
             for (let i = 0; i < 5 && parentEl; i++) {
@@ -543,100 +1160,186 @@
                     if (ov === 'hidden' || ov === 'clip') {
                         parentEl.style.overflow = 'visible';
                     }
-                } catch (e) {
-                    // skip
-                }
+                } catch (e) { /* skip */ }
                 parentEl = parentEl.parentElement;
             }
 
             const isCompact = rect.width < COMPACT_THRESHOLD;
 
             if (isCompact) {
-                // COMPACT MODE — single icon trigger + dropdown
-                const { wrapper, trigger } = createCompactButton(imageUrl, window.location.href);
-                anchor.appendChild(wrapper);
+                // COMPACT MODE — Shadow DOM with single icon trigger + dropdown
+                const { host, trigger, keepCompactMenuAlive, closeDropdown } = createCompactButtonShadow(imageUrl, window.location.href, el);
+                anchor.appendChild(host);
 
-                anchor.addEventListener('mouseenter', () => {
-                    trigger.classList.add('fitly-compact-trigger-visible');
-                });
+                let hideTriggerTimer = null;
 
-                anchor.addEventListener('mouseleave', (e) => {
-                    if (!wrapper.contains(e.relatedTarget)) {
-                        trigger.classList.remove('fitly-compact-trigger-visible');
+                function clearHideTriggerTimer() {
+                    if (hideTriggerTimer) {
+                        clearTimeout(hideTriggerTimer);
+                        hideTriggerTimer = null;
                     }
-                });
+                }
 
-                wrapper.addEventListener('mouseleave', (e) => {
-                    if (!anchor.contains(e.relatedTarget)) {
-                        trigger.classList.remove('fitly-compact-trigger-visible');
-                    }
+                function showTrigger() {
+                    clearHideTriggerTimer();
+                    keepCompactMenuAlive();
+                    trigger.classList.add('visible');
+                }
+
+                function scheduleHideTrigger() {
+                    clearHideTriggerTimer();
+                    hideTriggerTimer = window.setTimeout(() => {
+                        closeDropdown();
+                        trigger.classList.remove('visible');
+                        hideTriggerTimer = null;
+                    }, 180);
+                }
+
+                anchor.addEventListener('mouseenter', showTrigger);
+                anchor.addEventListener('mouseleave', () => {
+                    scheduleHideTrigger();
                 });
             } else {
-                // FULL MODE — 2 buttons
-                const container = createFullButtonContainer(imageUrl, window.location.href);
-                anchor.appendChild(container);
+                // FULL MODE — Shadow DOM with 2 buttons
+                const { host, container } = createFullButtonShadow(imageUrl, window.location.href, el);
+                anchor.appendChild(host);
 
                 anchor.addEventListener('mouseenter', () => {
-                    container.classList.add('fitly-hover-container-visible');
+                    container.classList.add('visible');
                 });
-
                 anchor.addEventListener('mouseleave', (e) => {
-                    if (!container.contains(e.relatedTarget)) {
-                        container.classList.remove('fitly-hover-container-visible');
+                    if (!host.contains(e.relatedTarget)) {
+                        container.classList.remove('visible');
                     }
                 });
-
-                container.addEventListener('mouseleave', (e) => {
+                host.addEventListener('mouseleave', (e) => {
                     if (!anchor.contains(e.relatedTarget)) {
-                        container.classList.remove('fitly-hover-container-visible');
+                        container.classList.remove('visible');
                     }
                 });
             }
+        }
+
+        /**
+         * FIX #2: Find a safe container that doesn't have overflow:hidden.
+         * Climbs DOM tree from the image, looking for a container where
+         * absolutely-positioned children won't be clipped.
+         */
+        function findSafeContainer(img) {
+            let el = img.parentElement;
+            while (el && el !== document.body) {
+                try {
+                    const style = window.getComputedStyle(el);
+                    const overflow = (style.overflow || '') + (style.overflowX || '') + (style.overflowY || '');
+                    // If parent has overflow:hidden → continue climbing
+                    if (overflow.includes('hidden') || overflow.includes('clip')) {
+                        el = el.parentElement;
+                        continue;
+                    }
+                    // Found safe container — ensure it has positioning context
+                    if (style.position === 'static') {
+                        el.style.position = 'relative';
+                    }
+                    return el;
+                } catch (e) {
+                    el = el.parentElement;
+                }
+            }
+            // Fallback: use image's direct parent
+            const wrapper = img.parentElement;
+            if (wrapper) {
+                wrapper.style.position = 'relative';
+                wrapper.style.overflow = 'visible';
+            }
+            return wrapper;
         }
 
         // ==========================================
         // SCAN & OBSERVE
         // ==========================================
 
-        /** Quét ảnh trong container, áp dụng bộ lọc */
         function scanImages(root = document) {
-            // Quét <img> tags
-            root.querySelectorAll('img').forEach(img => {
+            const allImgs = root.querySelectorAll('img');
+
+            allImgs.forEach(img => {
                 if (!img.dataset.fitlyAttached) {
                     attachHoverButton(img);
                 }
             });
 
-            // Quét các div/a có background-image
+            // Also scan for background-image elements
             const bgCandidates = root.querySelectorAll('[style*="background-image"], [style*="background:"]');
+
             bgCandidates.forEach(el => {
                 if (!el.dataset.fitlyAttached) {
                     attachHoverButton(el);
                 }
             });
+
+            // Strategy: also check images found by orchestrator (if available)
+            if (typeof window.__fitlyDetectProductImages === 'function') {
+                const orchestratorImages = window.__fitlyDetectProductImages();
+
+                for (const img of orchestratorImages) {
+                    if (!img.dataset.fitlyAttached) {
+                        attachHoverButton(img);
+                    }
+                }
+            }
         }
 
-        // Initial scan sau khi trang load
+        // FIX #5: Detect if this is a product detail page (single product, multiple images)
+        // vs a listing page (multiple products, each with one image)
+        const isProductDetailPage = window.__fitlyIsProductPage === true;
+
+        /**
+         * FIX #5 + #7: Reinject buttons — clear all existing buttons and re-scan.
+         * Called when variant changes or slide changes on product detail pages.
+         */
+        function reinjectButtons() {
+            processedBaseUrls.clear();
+            document.querySelectorAll('[data-fitly-shadow-host]').forEach(el => el.remove());
+            document.querySelectorAll('[data-fitly-attached]').forEach(el => {
+                delete el.dataset.fitlyAttached;
+            });
+            scanImages();
+        }
+
+        // Initial scan
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', () => scanImages());
         } else {
-            // Delay nhỏ để ảnh lazy-load kịp render
             setTimeout(() => scanImages(), 500);
         }
 
-        // Theo dõi DOM thay đổi (lazy load, infinite scroll)
+        // Delayed re-scans for lazy-loaded images and SPA content
+        setTimeout(() => scanImages(), 2000);
+        setTimeout(() => scanImages(), 5000);
+
+        // MutationObserver — watch DOM changes
         let scanTimeout = null;
         const observer = new MutationObserver((mutations) => {
-            // Debounce scan — tránh quá nhiều scan liên tục
             if (scanTimeout) clearTimeout(scanTimeout);
             scanTimeout = setTimeout(() => {
                 for (const mutation of mutations) {
+                    // Handle attribute changes (src updated on existing images)
+                    if (mutation.type === 'attributes' && mutation.target.tagName === 'IMG') {
+                        const img = mutation.target;
+                        if (mutation.attributeName === 'src' || mutation.attributeName === 'srcset') {
+                            delete img.dataset.fitlyAttached;
+                            attachHoverButton(img);
+                        }
+                        continue;
+                    }
+
                     for (const node of mutation.addedNodes) {
                         if (node.nodeType !== Node.ELEMENT_NODE) continue;
 
+                        // Skip our own shadow hosts
+                        if (node.hasAttribute?.('data-fitly-shadow-host')) continue;
+
                         if (node.tagName === 'IMG') {
                             attachHoverButton(node);
-                            // FIX [Bug #4]: Nếu ảnh chưa load xong → retry sau khi load
                             if (!node.complete) {
                                 node.addEventListener('load', () => {
                                     delete node.dataset.fitlyAttached;
@@ -646,7 +1349,6 @@
                         }
                         node.querySelectorAll?.('img').forEach(img => {
                             attachHoverButton(img);
-                            // FIX [Bug #4]: Same retry for child images
                             if (!img.complete) {
                                 img.addEventListener('load', () => {
                                     delete img.dataset.fitlyAttached;
@@ -661,11 +1363,53 @@
 
         observer.observe(document.body, {
             childList: true,
-            subtree: true
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['src', 'srcset'],
         });
 
         // ==========================================
-        // CONTEXT MENU DETECTOR (preserved from original)
+        // FIX #7: VARIANT CHANGE LISTENER
+        // ==========================================
+
+        if (isProductDetailPage) {
+            let currentVariant = new URLSearchParams(location.search).get('variant');
+
+            // Method 1: Watch URL variant param changes (SPA navigation)
+            const checkVariantChange = () => {
+                const params = new URLSearchParams(location.search);
+                const variant = params.get('variant');
+                if (variant !== currentVariant) {
+                    currentVariant = variant;
+                    // Delay to let DOM update with new images
+                    setTimeout(() => reinjectButtons(), 400);
+                }
+            };
+
+            // Method 2: Watch swatch buttons and variant selectors
+            document.querySelectorAll(
+                'input[name="Color"], .swatch-input, ' +
+                '[data-option-index], variant-selects select, ' +
+                'variant-radios input[type="radio"]'
+            ).forEach(el => {
+                el.addEventListener('change', () => {
+                    setTimeout(() => reinjectButtons(), 500);
+                });
+            });
+
+            // Method 3: Listen for popstate (back/forward with variant)
+            window.addEventListener('popstate', () => {
+                setTimeout(() => {
+                    checkVariantChange();
+                }, 300);
+            });
+
+            // Method 4: Poll for URL changes (catches custom routers)
+            setInterval(checkVariantChange, 2000);
+        }
+
+        // ==========================================
+        // CONTEXT MENU DETECTOR
         // ==========================================
 
         document.addEventListener('contextmenu', (event) => {
@@ -685,46 +1429,43 @@
             }
         }, true);
 
-        /** Detect ảnh từ element được click chuột phải */
         function detectImageFromContextMenu(element) {
             if (!element) return null;
 
-            // Case 1: <img> trực tiếp
-            if (element.tagName === 'IMG' && element.src) {
-                return {
-                    url: element.currentSrc || element.src,
-                    altText: element.alt || '',
-                    nearbyText: getNearbyText(element)
-                };
-            }
-
-            // Case 2: Background image
-            const bgImage = getImageUrl(element);
-            if (bgImage) {
-                return {
-                    url: bgImage,
-                    altText: element.getAttribute('aria-label') || element.getAttribute('title') || '',
-                    nearbyText: getNearbyText(element)
-                };
-            }
-
-            // Case 3: Parent có background image (traverse 3 levels)
-            let parent = element.parentElement;
+            // Walk up: find <img>, <picture>, or background image on ancestors
+            let parentNode = element;
             let level = 0;
-            while (parent && level < 3) {
-                const parentBg = getImageUrl(parent);
+            while (parentNode && level < 6) {
+                if (parentNode.tagName === 'IMG' && (parentNode.currentSrc || parentNode.src)) {
+                    return {
+                        url: parentNode.currentSrc || parentNode.src,
+                        altText: parentNode.alt || '',
+                        nearbyText: getNearbyText(parentNode)
+                    };
+                }
+                if (parentNode.tagName === 'PICTURE') {
+                    const picImg = parentNode.querySelector('img');
+                    if (picImg && (picImg.currentSrc || picImg.src)) {
+                        return {
+                            url: picImg.currentSrc || picImg.src,
+                            altText: picImg.alt || '',
+                            nearbyText: getNearbyText(picImg)
+                        };
+                    }
+                }
+                const parentBg = getImageUrl(parentNode);
                 if (parentBg) {
                     return {
                         url: parentBg,
-                        altText: parent.getAttribute('aria-label') || parent.getAttribute('title') || '',
-                        nearbyText: getNearbyText(parent)
+                        altText: parentNode.getAttribute('aria-label') || parentNode.getAttribute('title') || '',
+                        nearbyText: getNearbyText(parentNode)
                     };
                 }
-                parent = parent.parentElement;
+                parentNode = parentNode.parentElement;
                 level++;
             }
 
-            // Case 4: Child có <img>
+            // Fallback: Child has <img>
             const childImg = element.querySelector('img');
             if (childImg && childImg.src) {
                 return {
@@ -734,7 +1475,7 @@
                 };
             }
 
-            // Case 5: <picture> element
+            // Fallback: <picture> element
             if (element.tagName === 'PICTURE') {
                 const img = element.querySelector('img');
                 if (img && img.src) {
@@ -749,7 +1490,6 @@
             return null;
         }
 
-        /** Get nearby text for context detection */
         function getNearbyText(element) {
             try {
                 let text = element.textContent || '';

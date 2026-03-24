@@ -1,0 +1,75 @@
+{
+    "name": "Multi-Item Try-On",
+    "description": "Test applying multiple clothing items simultaneously",
+    "cases": [
+        {
+            "id": "multi_01_sweater_jeans",
+            "name": "Sweater + Suit Pants on Girl",
+            "description": "Asian woman model + turtleneck sweater (top) + charcoal suit pants (bottom)",
+            "model": "models/model_girl_glasses.jpg",
+            "clothing": [
+                {
+                    "image": "clothing/turtleneck_sweater_1772789850750.png",
+                    "category": "top",
+                    "name": "Turtleneck Sweater",
+                    "is_primary": true,
+                    "sub_category": "sweater"
+                },
+                {
+                    "image": "clothing/charcoal_suit_1772789819933.png",
+                    "category": "bottom",
+                    "name": "Charcoal Suit Pants",
+                    "is_primary": false,
+                    "sub_category": "straight-pants"
+                }
+            ],
+            "quality": "standard"
+        },
+        {
+            "id": "multi_02_polo_shorts",
+            "name": "Polo + Cargo Shorts on Man",
+            "description": "Factory man model + striped polo (top) + khaki cargo shorts (bottom)",
+            "model": "models/model_man_factory.png",
+            "clothing": [
+                {
+                    "image": "clothing/striped_polo_shirt_1772789701362.png",
+                    "category": "top",
+                    "name": "Striped Polo Shirt",
+                    "is_primary": true,
+                    "sub_category": "polo"
+                },
+                {
+                    "image": "clothing/khaki_cargo_shorts_1772789730678.png",
+                    "category": "bottom",
+                    "name": "Khaki Cargo Shorts",
+                    "is_primary": false,
+                    "sub_category": "cargo-shorts"
+                }
+            ],
+            "quality": "standard"
+        },
+        {
+            "id": "multi_03_tank_skirt",
+            "name": "Gym Tank + Floral Skirt on Girl",
+            "description": "Asian woman model + gym tank top + floral midi skirt",
+            "model": "models/model_girl_glasses.jpg",
+            "clothing": [
+                {
+                    "image": "clothing/gym_tank_top_1772789747941.png",
+                    "category": "top",
+                    "name": "Gym Tank Top",
+                    "is_primary": true,
+                    "sub_category": "tank-top"
+                },
+                {
+                    "image": "clothing/floral_midi_skirt_1772789763659.png",
+                    "category": "bottom",
+                    "name": "Floral Midi Skirt",
+                    "is_primary": false,
+                    "sub_category": "midi-skirt"
+                }
+            ],
+            "quality": "standard"
+        }
+    ]
+}

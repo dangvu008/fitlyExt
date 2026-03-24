@@ -5,7 +5,7 @@
  */
 
 import type { ImageAnalysis, PassConfig, ClothingItemAnalysis, MultiItemPass, ItemAnalysis } from './types.ts'
-import { BASE_PROMPT, GARMENT_REPLACEMENT_RULE, OUTERWEAR_WEARING_RULE, CLOTHING_ACTION_MANDATE } from './prompts/base.ts'
+import { BASE_PROMPT, GARMENT_REPLACEMENT_RULE, OUTERWEAR_WEARING_RULE, CLOTHING_ACTION_MANDATE, ANTI_COPY_VERIFICATION } from './prompts/base.ts'
 import { CORE_TEMPLATES } from './prompts/core_templates.ts'
 import { ITEM_MODULES } from './prompts/item_modules.ts'
 import { NOISE_MODULES } from './prompts/noise_modules.ts'
@@ -47,14 +47,19 @@ export class PromptAssembler {
 
     /**
      * Ghép prompt hoàn chỉnh cho 1 pass
+     * @param personAnchor — text anchor from PersonDescriber, injected EARLY for maximum attention
      */
-    assemble(pass: PassConfig, step?: number, totalSteps?: number): string {
+    assemble(pass: PassConfig, step?: number, totalSteps?: number, personAnchor?: string): string {
         const parts: string[] = []
 
         // 1. BASE PROMPT (luôn đứng đầu)
         parts.push(BASE_PROMPT)
 
-        // 1.1. CLOTHING ACTION MANDATE — always inject after base prompt
+        // 1.0.1. PERSON IDENTITY ANCHOR — inject EARLY for maximum transformer attention
+        // Must come right after base prompt, before any other modules
+        if (personAnchor) {
+            parts.push(personAnchor)
+        }
         // Forces AI to treat clothing swap as PRIMARY action, not passive render
         parts.push(CLOTHING_ACTION_MANDATE)
 
@@ -72,6 +77,12 @@ export class PromptAssembler {
         // Bắt buộc AI phải MẶC outerwear lên người, không được cầm/khoác
         if (isSingleOuterwear) {
             parts.push(OUTERWEAR_WEARING_RULE)
+        }
+
+        // 1.6. Anti-copy verification — khi IMAGE_A chứa người mẫu (on-model)
+        // Ngăn AI paste nguyên ảnh IMAGE_A thay vì extract quần áo
+        if (pass.modules.includes('PRODUCT_ON_MODEL')) {
+            parts.push(ANTI_COPY_VERIFICATION)
         }
 
         // 1.6. Preservation modules — protect untargeted body areas

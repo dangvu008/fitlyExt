@@ -147,10 +147,76 @@
 
     /**
      * Get the image URL from an element (img src or CSS background-image).
+     * FIX: Prioritize data-src/data-lazy/data-original FIRST for lazy-loaded images.
+     * Many VN e-commerce platforms (Sapo/Haravan/Shopify) use src=lazy.png + data-src=real URL.
+     * If we return lazy.png, isExcludedByUrl will reject it (matches "lazy" pattern).
      */
+    function extractLargestSrcFromSrcset(srcset) {
+        if (!srcset) return '';
+        const candidates = srcset.split(',')
+            .map(part => part.trim().split(/\s+/))
+            .filter(part => part[0]);
+        if (candidates.length === 0) return '';
+
+        let bestUrl = candidates[0][0];
+        let bestScore = 0;
+        for (const [url, descriptor] of candidates) {
+            if (!url) continue;
+            let score = 0;
+            if (descriptor && descriptor.endsWith('w')) {
+                score = parseInt(descriptor, 10) || 0;
+            } else if (descriptor && descriptor.endsWith('x')) {
+                score = Math.round((parseFloat(descriptor) || 0) * 1000);
+            }
+            if (score >= bestScore) {
+                bestScore = score;
+                bestUrl = url;
+            }
+        }
+        return bestUrl;
+    }
+
     function getElementImageUrl(el) {
         if (el.tagName === 'IMG') {
-            return el.currentSrc || el.src || el.dataset.src || el.dataset.lazySrc || '';
+            // FIX: Check lazy-load attributes FIRST — they contain the real URL
+            const lazySrc = el.dataset.src || el.dataset.lazySrc || el.dataset.lazy
+                || el.dataset.original || el.dataset.thumbSrc || '';
+
+            // Prefer real URL from lazy attrs
+            if (lazySrc && (lazySrc.startsWith('http') || lazySrc.startsWith('//'))) {
+                return lazySrc.startsWith('//') ? 'https:' + lazySrc : lazySrc;
+            }
+
+            // Lazy srcset (common in modern e-commerce)
+            const lazySrcset = el.dataset.srcset || el.dataset.srcSet
+                || el.dataset.lazySrcset || el.dataset.lazySrcSet
+                || el.getAttribute('data-srcset') || el.getAttribute('data-srcSet')
+                || el.getAttribute('data-lazy-srcset') || el.getAttribute('data-lazy-srcSet');
+            if (lazySrcset) {
+                const srcsetUrl = extractLargestSrcFromSrcset(lazySrcset);
+                if (srcsetUrl) {
+                    return srcsetUrl.startsWith('//') ? 'https:' + srcsetUrl : srcsetUrl;
+                }
+            }
+
+            // Standard srcset on <img>
+            const srcset = el.getAttribute('srcset');
+            if (srcset) {
+                const srcsetUrl = extractLargestSrcFromSrcset(srcset);
+                if (srcsetUrl) {
+                    return srcsetUrl.startsWith('//') ? 'https:' + srcsetUrl : srcsetUrl;
+                }
+            }
+
+            // Fallback to actual src — but skip placeholder URLs
+            const src = el.currentSrc || el.src || '';
+            if (src && !isPlaceholderSrc(src)) {
+                return src.startsWith('//') ? 'https:' + src : src;
+            }
+
+            // If even lazy src doesn't start with http//, return it anyway for scoring
+            if (lazySrc) return lazySrc;
+            return src || '';
         }
         const bg = window.getComputedStyle(el).backgroundImage;
         if (bg && bg !== 'none') {
@@ -160,6 +226,11 @@
         return '';
     }
 
+    /** Check if URL is a placeholder/lazy-load image (not a real product image) */
+    function isPlaceholderSrc(url) {
+        return /\b(lazy|placeholder|loading|spinner|blank|pixel|spacer|transparent)\b/i.test(url);
+    }
+
     /**
      * Check if image dimensions meet minimum requirements.
      */
@@ -167,6 +238,11 @@
         const rect = el.getBoundingClientRect();
         const width = rect.width;
         const height = rect.height;
+
+        // FIX: Skip dimension check for lazy images not yet loaded
+        if (el.tagName === 'IMG' && !el.complete && (width === 0 || height === 0)) {
+            return true; // Allow through — will re-check after load
+        }
 
         if (width < MIN_WIDTH || height < MIN_HEIGHT) return false;
 
@@ -236,6 +312,10 @@
      * Determine if an element's image is likely a clothing/fashion product image.
      * Uses a scoring system: score >= threshold → likely clothing.
      *
+     * FIX: On whitelisted fashion domains → threshold = 0
+     * → ALL images passing hard filters (dimensions + URL exclusion) get buttons.
+     * Trước đó threshold = 1 trên fashion page → nhiều ảnh product vẫn bị filter.
+     *
      * @param {HTMLElement} el - The image element to check
      * @returns {boolean} True if likely a clothing image
      */
@@ -276,9 +356,41 @@
             score += 1;
         }
 
-        // On a confirmed fashion page, lower the threshold
+        // ORCHESTRATOR INTEGRATION: If the image was identified by the 3-strategy
+        // orchestrator (platform selectors, semantic data, or high heuristic score),
+        // it automatically passes — no scoring threshold needed.
+        if (typeof window.__fitlyDetectProductImages === 'function') {
+            try {
+                const orchestratorImages = window.__fitlyDetectProductImages();
+                const elSrc = getElementImageUrl(el);
+                for (const oImg of orchestratorImages) {
+                    const oSrc = oImg.currentSrc || oImg.src || oImg.dataset.src || '';
+                    if (oSrc && elSrc && (oSrc === elSrc || oSrc.includes(elSrc) || elSrc.includes(oSrc))) {
+                        return true; // Confirmed by orchestrator — bypass threshold
+                    }
+                    if (el === oImg) {
+                        return true; // Same DOM element
+                    }
+                }
+            } catch (e) {
+                // Orchestrator error — fall through to scoring
+            }
+        }
+
+        // FIX: Tiered threshold based on page confidence
+        // - Whitelisted fashion domain → 0 (hiện buttons cho MỌI ảnh qua hard filter)
+        // - E-commerce product page (__fitlyIsProductPage) → 0 (Shopify/WooCommerce/etc.)
+        //   → Hard filters (dimensions + URL exclusion) đủ lọc icons/logos
+        //   → Ảnh còn lại trên product page chắc chắn là product images
+        // - Fashion page via keywords → 1 (cần ít nhất 1 signal nhẹ)
+        // - Non-fashion page → 2 (cần signal rõ ràng)
         const isFashionPage = window.__fitlyIsFashionPage === true;
-        const threshold = isFashionPage ? 1 : 2;
+        const isWhitelistedDomain = window.__fitlyIsFashionDomainWhitelisted === true;
+        const isProductPage = window.__fitlyIsProductPage === true;
+        const isGenericProductPage = window.__fitlyIsGenericProductPage === true;
+        const threshold = (isWhitelistedDomain || isProductPage)
+            ? 0
+            : ((isFashionPage || isGenericProductPage) ? 1 : 2);
 
         return score >= threshold;
     }

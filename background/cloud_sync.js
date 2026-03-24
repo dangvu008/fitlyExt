@@ -14,6 +14,19 @@ import { FEATURES, SUPABASE_AUTH_KEY, SUPABASE_AUTH_URL as SUPABASE_URL } from '
 import { log } from './debug_logger.js';
 
 let syncInterval = null;
+const LOCAL_DELETED_MODEL_IDS_KEY = 'fitly_deleted_model_ids';
+const LOCAL_DELETED_MODEL_URLS_KEY = 'fitly_deleted_model_urls';
+
+function normalizeModelUrl(url) {
+    if (!url) return '';
+    if (url.startsWith('data:')) return url;
+    try {
+        const u = new URL(url);
+        return (u.origin + u.pathname).replace(/\/+$/, '').toLowerCase();
+    } catch {
+        return url.replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
+    }
+}
 
 export async function syncToCloud() {
     // FIX 4: Check feature flag — mirrors the same guard in syncFromCloud
@@ -69,8 +82,14 @@ export async function syncFromCloud() {
         const token = await getAuthToken();
         if (!token) return { success: false, error: 'Not authenticated' };
 
-        const storageData = await chrome.storage.local.get(['user']);
+        const storageData = await chrome.storage.local.get([
+            'user',
+            LOCAL_DELETED_MODEL_IDS_KEY,
+            LOCAL_DELETED_MODEL_URLS_KEY
+        ]);
         let userId = storageData.user?.id;
+        const deletedModelIds = new Set(storageData[LOCAL_DELETED_MODEL_IDS_KEY] || []);
+        const deletedModelUrls = new Set(storageData[LOCAL_DELETED_MODEL_URLS_KEY] || []);
 
         // Fallback: extract user ID from JWT if storage hasn't been updated yet
         // (race condition: SIGNED_IN event fires before auth handler saves user to storage)
@@ -94,7 +113,12 @@ export async function syncFromCloud() {
 
         if (response.ok) {
             const models = await response.json();
-            const validModels = models.filter(m => m.image_url && !m.image_url.startsWith('data:'));
+            const validModels = models.filter(m =>
+                m.image_url &&
+                !m.image_url.startsWith('data:') &&
+                !deletedModelIds.has(m.id) &&
+                !deletedModelUrls.has(normalizeModelUrl(m.image_url))
+            );
             const updates = {};
             if (validModels.length > 0) {
                 updates.user_models = validModels.map(m => ({

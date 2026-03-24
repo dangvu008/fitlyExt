@@ -1,8 +1,8 @@
 
 function openGallery() {
-    // Delegate to All Outfits page (new full-screen grid view)
-    if (window.openAllOutfits) {
-        openAllOutfits();
+    // Delegate to unified wardrobe with outfits tab
+    if (window.openWardrobe) {
+        openWardrobe('outfits');
         return;
     }
     // Fallback: old behavior
@@ -24,7 +24,7 @@ function closeGallery() {
  * fetchImageViaBackground - Fetch ảnh qua service worker proxy (bypass CORS)
  * Service worker có host_permissions: <all_urls> nên fetch được mọi URL
  * 
- * Input: imageUrl (string)
+ * Input: imageUrl (string), sourceUrl (string, optional)
  * Output: base64 data URL hoặc null
  *
  * Flow:
@@ -33,14 +33,14 @@ function closeGallery() {
  * 3. Trả về data URL để set vào img.src
  * 4. Fallback: thử fetch trực tiếp nếu service worker fail
  */
-async function fetchImageViaBackground(imageUrl) {
+async function fetchImageViaBackground(imageUrl, sourceUrl) {
     if (!imageUrl || !imageUrl.startsWith('http')) return null;
 
     // Ưu tiên: proxy qua service worker (bypass CORS hoàn toàn)
     try {
         const response = await chrome.runtime.sendMessage({
             type: 'FETCH_IMAGE',
-            data: { imageUrl }
+            data: { imageUrl, sourceUrl }
         });
         if (response?.success && response.dataUrl) {
             return response.dataUrl;
@@ -51,10 +51,15 @@ async function fetchImageViaBackground(imageUrl) {
 
     // Fallback: thử fetch trực tiếp (chỉ work cho CORS-friendly URLs)
     try {
-        const response = await fetch(imageUrl, {
+        const fetchOptions = {
             mode: 'cors',
-            referrerPolicy: 'no-referrer',
-        });
+            referrerPolicy: sourceUrl ? 'no-referrer-when-downgrade' : 'no-referrer',
+        };
+        if (sourceUrl && sourceUrl.startsWith('http')) {
+            fetchOptions.referrer = sourceUrl;
+            fetchOptions.credentials = 'include';
+        }
+        const response = await fetch(imageUrl, fetchOptions);
         if (!response.ok) return null;
         const blob = await response.blob();
         return new Promise((resolve) => {
@@ -105,11 +110,12 @@ async function fixBrokenImage(imgElement) {
 
     const originalSrc = imgElement.src;
     if (!originalSrc || !originalSrc.startsWith('http')) return;
+    const sourceUrl = imgElement.dataset.sourceUrl || null;
 
     // Show loading state
     imgElement.style.opacity = '0.5';
 
-    fetchImageViaBackground(originalSrc).then(dataUrl => {
+    fetchImageViaBackground(originalSrc, sourceUrl).then(dataUrl => {
         if (dataUrl) {
             imgElement.src = dataUrl;
             imgElement.style.opacity = '1';
@@ -124,4 +130,3 @@ async function fixBrokenImage(imgElement) {
 // Expose helpers
 window.fetchImageViaBackground = fetchImageViaBackground;
 window.fixBrokenImage = fixBrokenImage;
-

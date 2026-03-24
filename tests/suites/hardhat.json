@@ -1,0 +1,95 @@
+{
+    "name": "Hardhat Identity Preservation",
+    "description": "Test identity preservation with headwear, background lock, and ethnicity consistency",
+    "cases": [
+        {
+            "id": "hardhat_01_white_shirt",
+            "name": "Hardhat: White Dress Shirt",
+            "description": "Man with hardhat + white dress shirt. Tests: HEADWEAR_FACE_LOCK + BACKGROUND_ABSOLUTE_LOCK",
+            "model": "models/model_man_hardhat.jpg",
+            "clothing": [
+                {
+                    "image": "clothing/white_dress_shirt_1772789668752.png",
+                    "category": "top",
+                    "name": "White Dress Shirt",
+                    "is_primary": true,
+                    "sub_category": "dress-shirt"
+                }
+            ],
+            "quality": "standard",
+            "visualChecks": [
+                "Face is the SAME person (eye shape, nose, jaw unchanged)",
+                "Hardhat is still present and unchanged",
+                "Background is industrial/factory, NOT a studio",
+                "Ethnicity has NOT changed",
+                "White dress shirt is correctly applied"
+            ]
+        },
+        {
+            "id": "hardhat_02_polo",
+            "name": "Hardhat: Striped Polo",
+            "description": "Man with hardhat + striped polo. Tests: pattern preservation + identity lock",
+            "model": "models/model_man_hardhat.jpg",
+            "clothing": [
+                {
+                    "image": "clothing/striped_polo_shirt_1772789701362.png",
+                    "category": "top",
+                    "name": "Striped Polo Shirt",
+                    "is_primary": true,
+                    "sub_category": "polo"
+                }
+            ],
+            "quality": "standard",
+            "visualChecks": [
+                "Face is the SAME person",
+                "Hardhat remains on head",
+                "Striped polo pattern is accurate (not blurred or wrong)",
+                "Background unchanged (industrial)"
+            ]
+        },
+        {
+            "id": "hardhat_03_hoodie",
+            "name": "Hardhat: Graphic Hoodie",
+            "description": "Man with hardhat + graphic hoodie. Tests: hoodie-headwear coexistence",
+            "model": "models/model_man_hardhat.jpg",
+            "clothing": [
+                {
+                    "image": "clothing/graphic_hoodie_1772789796283.png",
+                    "category": "top",
+                    "name": "Graphic Hoodie",
+                    "is_primary": true,
+                    "sub_category": "hoodie"
+                }
+            ],
+            "quality": "standard",
+            "visualChecks": [
+                "Face preserved",
+                "Hardhat on top of hoodie (not hidden under hood)",
+                "Graphic on hoodie is visible and accurate",
+                "Background industrial"
+            ]
+        },
+        {
+            "id": "hardhat_04_control_no_hat",
+            "name": "Factory Control: Suit (No Headwear)",
+            "description": "Factory model WITHOUT hardhat + charcoal suit. Control test — HEADWEAR_FACE_LOCK should NOT activate",
+            "model": "models/model_man_factory.png",
+            "clothing": [
+                {
+                    "image": "clothing/charcoal_suit_1772789819933.png",
+                    "category": "top",
+                    "name": "Charcoal Suit",
+                    "is_primary": true,
+                    "sub_category": "blazer"
+                }
+            ],
+            "quality": "standard",
+            "visualChecks": [
+                "Face preserved",
+                "NO headwear should appear",
+                "Background is factory, NOT studio",
+                "Charcoal suit applied correctly"
+            ]
+        }
+    ]
+}

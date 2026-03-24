@@ -1,0 +1,270 @@
+/* ===========================================
+   AUTH SECTION - REDESIGNED
+   =========================================== */
+/* ==========================================
+   AUTH SECTION (REDESIGNED)
+   =========================================== */
+.auth-section {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  /* Match sidebar height or parent flex */
+  min-height: 100%;
+  padding: 24px 20px;
+  background: var(--color-background);
+  overflow-y: auto;
+}
+
+.auth-tabs {
+  display: flex;
+  background: #f5f0eb;
+  padding: 4px;
+  border-radius: 14px;
+  margin-bottom: 28px;
+}
+
+.auth-tab {
+  flex: 1;
+  padding: 10px;
+  border: none;
+  background: transparent;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-foreground-secondary);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.auth-tab.active {
+  background: white;
+  color: var(--color-foreground);
+  box-shadow: var(--shadow-sm);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: fadeIn 0.4s ease-out;
+}
+
+.form-header {
+  margin-bottom: 8px;
+}
+
+.form-header h3 {
+  font-family: var(--font-family-heading);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--color-foreground);
+  margin-bottom: 6px;
+}
+
+.form-header p {
+  font-size: 13px;
+  color: var(--color-foreground-secondary);
+  line-height: 1.4;
+}
+
+/* Input Styles */
+.input-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-icon {
+  position: absolute;
+  left: 14px;
+  font-size: 20px;
+  color: var(--color-foreground-muted);
+  pointer-events: none;
+}
+
+.input-group input {
+  width: 100%;
+  padding: 12px 14px 12px 42px;
+  border: 1.5px solid var(--color-border);
+  border-radius: 14px;
+  font-family: var(--font-family-body);
+  font-size: 14px;
+  background: white;
+  transition: all 0.2s;
+  outline: none;
+}
+
+.input-group input:focus {
+  border-color: var(--color-primary);
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(188, 170, 164, 0.1);
+}
+
+.toggle-password {
+  position: absolute;
+  right: 12px;
+  background: none;
+  border: none;
+  color: var(--color-foreground-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  padding: 4px;
+}
+
+/* Form Actions (Remember me & Forgot Pwd) */
+.form-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 4px 0;
+}
+
+/* Checkbox Style */
+.checkbox-container {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-foreground-secondary);
+  cursor: pointer;
+}
+
+.checkbox-container input {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--color-primary);
+}
+
+.forgot-password {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-primary-dark);
+  text-decoration: none;
+}
+
+.forgot-password:hover {
+  text-decoration: underline;
+}
+
+/* Divider */
+.auth-divider {
+  display: flex;
+  align-items: center;
+  margin: 24px 0;
+  color: var(--color-foreground-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+}
+
+.auth-divider span {
+  padding: 0 12px;
+}
+
+/* Social Buttons */
+.social-login-grid {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.social-btn {
+  width: 52px;
+  height: 52px;
+  border: 1.5px solid var(--color-border);
+  border-radius: 50%;
+  background: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s;
+  padding: 0;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+/* Nút Google khi đứng một mình: full-width có text */
+.social-btn.google.solo {
+  width: 100%;
+  border-radius: 14px;
+  height: 52px;
+  gap: 12px;
+  padding: 0 20px;
+  font-family: var(--font-family-body);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-foreground);
+  overflow: visible;
+}
+
+.social-btn:hover {
+  border-color: var(--color-border-dark);
+  background: #fbfbfb;
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+}
+
+.social-btn img {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+
+/* Skip Button */
+.btn-text-only {
+  background: none;
+  border: none;
+  padding: 12px;
+  color: var(--color-foreground-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.2s;
+  margin: 0 auto;
+}
+
+.btn-text-only:hover {
+  color: var(--color-primary-dark);
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.divider span {
+  padding: 0 10px;
+}
+
+.terms {
+  text-align: center;
+  font-size: 11px;
+  color: oklch(68% 0.01 240);
+  margin-top: 24px;
+  line-height: 1.5;
+}
+
+.terms a {
+  color: var(--color-primary-dark);
+  text-decoration: none;
+}
+
+.terms a:hover {
+  text-decoration: underline;
+}
+

@@ -269,10 +269,33 @@ export async function forceRefreshToken(bypassTTL = false) {
                 const expiresAtMs = session.expires_at ? session.expires_at * 1000 : 0;
                 const ttl = Math.floor((expiresAtMs - Date.now()) / 1000);
 
+                // ── FIX ❹: Cross-check JWT exp claim ──
+                // session.expires_at có thể stale (từ lần restore trước)
+                // Decode actual JWT để so sánh
+                let jwtTtl = ttl;
+                try {
+                    const parts = session.access_token.split('.');
+                    if (parts.length === 3) {
+                        const payload = JSON.parse(atob(parts[1]));
+                        if (payload.exp) {
+                            jwtTtl = payload.exp - Math.floor(Date.now() / 1000);
+                            if (Math.abs(jwtTtl - ttl) > 120) {
+                                console.warn('[forceRefreshToken] ⚠️ TTL mismatch! session.expires_at TTL:', ttl, 's, JWT exp TTL:', jwtTtl, 's — using JWT exp');
+                            }
+                        }
+                    }
+                } catch (_) { /* JWT decode failed — use session.expires_at */ }
+
+                // Dùng giá trị NHỎ hơn (conservative) giữa session TTL và JWT TTL
+                const effectiveTtl = Math.min(ttl, jwtTtl);
+
                 // TTL >= 15 min → no need to refresh
-                if (ttl >= 900) {
+                if (effectiveTtl >= 900) {
                     return session.access_token;
                 }
+
+                // Token gần hết hạn nhưng chưa chết → tiếp tục refresh bên dưới
+                console.log('[forceRefreshToken] Token near expiry (effective TTL:', effectiveTtl, 's) → refreshing...');
             }
         } catch (e) {
             console.warn('[forceRefreshToken] getSession error:', e.message);
@@ -293,6 +316,14 @@ export async function forceRefreshToken(bypassTTL = false) {
     // TTL < 15 min or has stored session → try refresh
     const freshToken = await refreshAuthToken();
     if (freshToken) return freshToken;
+
+    // CRITICAL: Khi bypassTTL=true (gọi sau 401), KHÔNG dùng fallback token cũ.
+    // Caller đã biết token hiện tại invalid → trả lại nó chỉ gây thêm 401 loop.
+    // Chỉ dùng fallback khi bypassTTL=false (refresh dự phòng, chưa confirm token bad).
+    if (bypassTTL) {
+        console.warn('[forceRefreshToken] bypassTTL=true + refresh failed → token irrecoverable, returning null');
+        return null;
+    }
 
     // Refresh failed — try fallback to current token if still valid (with clock skew tolerance)
     try {

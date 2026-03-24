@@ -1,0 +1,86 @@
+{
+    "name": "Single Item Try-On",
+    "description": "Test applying single clothing items to different models",
+    "cases": [
+        {
+            "id": "single_01_white_shirt_girl",
+            "name": "White Shirt on Girl with Glasses",
+            "description": "Asian woman model + white dress shirt (flat lay product image)",
+            "model": "models/model_girl_glasses.jpg",
+            "clothing": [
+                {
+                    "image": "clothing/white_dress_shirt_1772789668752.png",
+                    "category": "top",
+                    "name": "White Dress Shirt",
+                    "is_primary": true,
+                    "sub_category": "dress-shirt"
+                }
+            ],
+            "quality": "standard"
+        },
+        {
+            "id": "single_02_sweater_girl",
+            "name": "Turtleneck Sweater on Girl",
+            "description": "Asian woman model + turtleneck sweater",
+            "model": "models/model_girl_glasses.jpg",
+            "clothing": [
+                {
+                    "image": "clothing/turtleneck_sweater_1772789850750.png",
+                    "category": "top",
+                    "name": "Turtleneck Sweater",
+                    "is_primary": true,
+                    "sub_category": "sweater"
+                }
+            ],
+            "quality": "standard"
+        },
+        {
+            "id": "single_03_bodycon_dress",
+            "name": "Black Bodycon Dress on Girl",
+            "description": "Asian woman model + black bodycon dress (on-model source)",
+            "model": "models/model_girl_glasses.jpg",
+            "clothing": [
+                {
+                    "image": "clothing/black_bodycon_dress_1772789683633.png",
+                    "category": "top",
+                    "name": "Black Bodycon Dress",
+                    "is_primary": true,
+                    "transfer_mode": "full_outfit"
+                }
+            ],
+            "quality": "standard"
+        },
+        {
+            "id": "single_04_hoodie_man",
+            "name": "Graphic Hoodie on Factory Man",
+            "description": "Factory man model + graphic hoodie",
+            "model": "models/model_man_factory.png",
+            "clothing": [
+                {
+                    "image": "clothing/graphic_hoodie_1772789796283.png",
+                    "category": "top",
+                    "name": "Graphic Hoodie",
+                    "is_primary": true,
+                    "sub_category": "hoodie"
+                }
+            ],
+            "quality": "standard"
+        },
+        {
+            "id": "single_05_polo_man",
+            "name": "Striped Polo on Man with White Shirt",
+            "description": "Man in white shirt + striped polo replacement",
+            "model": "models/model_man_white_shirt.jpg",
+            "clothing": [
+                {
+                    "image": "clothing/striped_polo_shirt_1772789701362.png",
+                    "category": "top",
+                    "name": "Striped Polo Shirt",
+                    "is_primary": true,
+                    "sub_category": "polo"
+                }
+            ],
+            "quality": "standard"
+        }
+    ]
+}

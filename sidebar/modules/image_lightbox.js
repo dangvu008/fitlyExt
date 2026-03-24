@@ -259,6 +259,11 @@
     // STEP 13: Triggers — click ảnh result hoặc nút zoom
     const resultZoomTrigger = document.getElementById('result-zoom-trigger');
     resultZoomTrigger?.addEventListener('click', (e) => {
+        // GUARD: Ignore clicks from action buttons, slider controls, or edit section
+        // to prevent lightbox from opening when user interacts with these UI elements
+        const ignoredSelectors = '.inline-result-actions, .result-action-btn, .slider-handle, .slider-range-input, .slider-handle-button, .inline-edit-section, .satisfaction-bar';
+        if (e.target.closest(ignoredSelectors)) return;
+
         const resultImg = document.getElementById('inline-result-image');
         if (resultImg?.src && resultImg.src !== window.location.href) {
             openLightbox(resultImg.src);

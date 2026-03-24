@@ -22,12 +22,13 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const corsHeaders = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
+import { createCorsHeaders } from '../lib/security_headers.ts'
+import { getDecryptedKey } from '../lib/crypto_vault.ts'
 
 serve(async (req) => {
+    const origin = req.headers.get('Origin');
+    const corsHeaders = createCorsHeaders(origin);
+
     // Xử lý CORS cho trình duyệt
     if (req.method === 'OPTIONS') {
         return new Response('ok', { headers: corsHeaders })
@@ -56,6 +57,30 @@ serve(async (req) => {
             })
         }
 
+        // 1.5 Rate limiting (5 checkouts / minute)
+        const supabaseAdmin = createClient(
+            Deno.env.get('SUPABASE_URL') ?? '',
+            Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+        )
+
+        const { data: minuteLimitRows } = await supabaseAdmin.rpc('check_rate_limit', {
+            p_user_id: user.id, p_action: 'create_checkout', p_limit: 5, p_window_seconds: 60
+        })
+        const minuteLimit = Array.isArray(minuteLimitRows) ? minuteLimitRows[0] : minuteLimitRows
+
+        if (minuteLimit && minuteLimit.allowed === false) {
+            const retryAfter = minuteLimit.retry_after_seconds || 10
+            console.warn(`[create-polar-checkout] ⚠️ Rate limited: user=${user.id}, retry_after=${retryAfter}s`)
+            return new Response(JSON.stringify({
+                error: 'RATE_LIMITED',
+                message: `Bạn tạo giao dịch quá nhanh. Vui lòng chờ ${retryAfter} giây.`,
+                retry_after: retryAfter,
+            }), {
+                status: 429,
+                headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Retry-After': String(retryAfter) }
+            })
+        }
+
         const { package_id } = await req.json()
 
         if (!package_id) {
@@ -66,11 +91,7 @@ serve(async (req) => {
         }
 
         // 2. Tìm ID biến thể trong database
-        // Bỏ qua RLS policy để đọc gateway_price_id nếu cần
-        const supabaseAdmin = createClient(
-            Deno.env.get('SUPABASE_URL') ?? '',
-            Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-        )
+        // Reuse supabaseAdmin (đã khởi tạo ở trên cho rate limiting)
 
         const { data: gemPackage, error: pkgError } = await supabaseAdmin
             .from('gem_packages')
@@ -95,8 +116,16 @@ serve(async (req) => {
             })
         }
 
-        // 3. Gửi request tạo Checkout đến Polar
-        const apiKey = Deno.env.get('POLAR_API_KEY')
+        // 3. Get Polar API key: DB encrypted (AES-256-GCM) → env fallback
+        let apiKey: string | null = null
+        try {
+            apiKey = await getDecryptedKey('polar')
+        } catch (err) {
+            console.warn('[create-polar-checkout] DB key read failed, trying env fallback:', err)
+        }
+        if (!apiKey) {
+            apiKey = Deno.env.get('POLAR_API_KEY') || null
+        }
         const polarUrl = Deno.env.get('POLAR_API_URL') || 'https://api.polar.sh/v1/checkouts/custom/'
 
         if (!apiKey) {

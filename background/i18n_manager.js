@@ -9,8 +9,8 @@
 export async function getT(key, vars = {}) {
     try {
         const data = await chrome.storage.local.get('extension_locale');
-        return globalThis.t(key, data.extension_locale || 'vi', vars);
+        return globalThis.t(key, data.extension_locale || 'en', vars);
     } catch {
-        return globalThis.t(key, 'vi', vars);
+        return globalThis.t(key, 'en', vars);
     }
 }

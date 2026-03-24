@@ -1,0 +1,447 @@
+/* ===========================================
+   GEMS & LANGUAGE PANELS
+   =========================================== */
+body.floating-panel-open {
+  overflow: hidden;
+}
+
+.floating-panel-backdrop {
+  position: fixed;
+  top: 52px;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(34, 24, 18, 0.16);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  z-index: 2990;
+}
+
+.gems-panel,
+.language-panel {
+  position: fixed;
+  top: 70px;
+  left: var(--space-4);
+  right: var(--space-4);
+  background: rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--color-border);
+  border-radius: 24px;
+  padding: 20px;
+  /* Keep utility panels above full-screen sub-pages like wardrobe/help/compare. */
+  z-index: 3000;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+  animation: panelSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  max-height: calc(100vh - 100px);
+  overflow-y: auto;
+}
+
+@keyframes panelSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Header */
+.gems-panel-header,
+.language-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.gems-panel-header h3 {
+  font-family: var(--font-family-heading);
+  font-size: 20px;
+  font-weight: 700;
+  color: #5d4037;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gems-store-icon {
+  font-size: 22px;
+  animation: gemStorePulse 2s ease-in-out infinite;
+}
+
+@keyframes gemStorePulse {
+
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.1);
+  }
+}
+
+.close-btn {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #efebe9;
+  border: none;
+  border-radius: 50%;
+  color: var(--color-primary-dark);
+  font-size: 20px;
+  cursor: pointer;
+  transition: var(--transition-base);
+}
+
+.close-btn:hover {
+  background: #d7ccc8;
+  color: #5d4037;
+}
+
+/* ===== Balance Card ===== */
+.gems-balance-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(135deg, var(--color-primary-dark), oklch(45% 0.07 45));
+  border-radius: 16px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+  color: white;
+  box-shadow: 0 4px 16px rgba(109, 76, 65, 0.3);
+}
+
+.gems-balance-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gems-balance-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  opacity: 0.8;
+  font-weight: 600;
+}
+
+.gems-balance-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gems-balance-icon {
+  font-size: 22px;
+  color: #81d4fa;
+  animation: gemIconGlow 2s ease-in-out infinite alternate;
+}
+
+@keyframes gemIconGlow {
+  from {
+    filter: drop-shadow(0 0 2px rgba(129, 212, 250, 0.4));
+  }
+
+  to {
+    filter: drop-shadow(0 0 6px rgba(129, 212, 250, 0.8));
+  }
+}
+
+.gems-balance-number {
+  font-family: var(--font-family-heading);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.gems-balance-tries {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.gems-tries-count {
+  font-family: var(--font-family-heading);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.gems-tries-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  opacity: 0.75;
+}
+
+/* ===== Benefits Section ===== */
+.gems-benefits {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.gems-benefit-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  background: oklch(97% 0.015 50);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.gems-benefit-item .material-symbols-outlined {
+  font-size: 18px;
+  color: var(--color-primary-dark);
+}
+
+.gems-benefit-item span:last-child {
+  font-size: 9px;
+  font-weight: 600;
+  color: #6d4c41;
+  line-height: 1.2;
+}
+
+/* ===== Packages Grid ===== */
+.gem-packages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+/* ===== Package Card ===== */
+.gem-package {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 14px 16px;
+  background: white;
+  border: 1.5px solid #f0ebe8;
+  border-radius: 16px;
+  cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  position: relative;
+  text-align: left;
+  box-shadow: 0 2px 8px rgba(141, 110, 99, 0.05);
+  animation: gemPkgFadeIn 0.3s ease-out both;
+}
+
+.gem-package:nth-child(1) {
+  animation-delay: 0.05s;
+}
+
+.gem-package:nth-child(2) {
+  animation-delay: 0.1s;
+}
+
+.gem-package:nth-child(3) {
+  animation-delay: 0.15s;
+}
+
+.gem-package:nth-child(4) {
+  animation-delay: 0.2s;
+}
+
+@keyframes gemPkgFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.gem-package:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(141, 110, 99, 0.12);
+  border-color: #bcaaa4;
+}
+
+.gem-package:active {
+  transform: scale(0.98);
+}
+
+/* ===== Icon Wrapper ===== */
+.package-icon-wrapper {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: oklch(97% 0.015 50);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: 12px;
+  font-size: 22px;
+  transition: transform 0.2s ease;
+}
+
+.gem-package:hover .package-icon-wrapper {
+  transform: scale(1.05);
+}
+
+/* ===== Info Section ===== */
+.package-info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 2px;
+}
+
+.package-name {
+  font-family: var(--font-family-body);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-foreground);
+}
+
+.package-gems {
+  font-size: 12px;
+  color: var(--color-foreground-secondary);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Price per gem label */
+.package-per-gem {
+  font-size: 10px;
+  color: var(--color-primary-dark);
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+/* ===== Price ===== */
+.package-price {
+  font-family: var(--font-family-heading);
+  font-size: 15px;
+  font-weight: 700;
+  color: #6d4c41;
+  text-align: right;
+  min-width: 75px;
+}
+
+/* ===== Popular Card ===== */
+.gem-package.popular {
+  background: linear-gradient(135deg, #fdf6f2, #fef5ed);
+  border: 1.5px solid #e7ceca;
+  padding-left: 0;
+  overflow: hidden;
+}
+
+.popular-badge-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, var(--color-primary-dark), oklch(45% 0.07 45));
+  margin-right: 12px;
+  padding: 0 6px;
+  align-self: stretch;
+}
+
+.badge-text {
+  font-family: var(--font-family-body);
+  font-size: 9px;
+  font-weight: 700;
+  color: white;
+  text-align: center;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.gem-package.popular .package-icon-wrapper {
+  background: white;
+  box-shadow: 0 2px 8px rgba(141, 110, 99, 0.1);
+}
+
+/* ===== Best Value Badge ===== */
+.gem-package.best-value {
+  background: linear-gradient(135deg, #f3e5f5, #ede7f6);
+  border-color: #ce93d8;
+}
+
+.gem-package.best-value .package-icon-wrapper {
+  background: white;
+  box-shadow: 0 2px 8px rgba(156, 39, 176, 0.1);
+}
+
+.best-value-tag {
+  position: absolute;
+  top: -1px;
+  right: 12px;
+  background: linear-gradient(135deg, #9c27b0, #7b1fa2);
+  color: white;
+  font-size: 8px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 3px 8px;
+  border-radius: 0 0 8px 8px;
+}
+
+/* ===== Bonus Badge ===== */
+.package-bonus {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: linear-gradient(135deg, #4caf50, #388e3c);
+  color: white;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  margin-left: 6px;
+}
+
+/* ===== Footer Note ===== */
+.gems-panel-note {
+  font-size: 11px;
+  color: #9e9e9e;
+  text-align: center;
+  border-top: 1px solid #f5f5f5;
+  padding-top: 12px;
+}
+
+/* Language Options */
+.language-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: white;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  cursor: pointer;
+  transition: var(--transition-base);
+  width: 100%;
+  margin-bottom: 8px;
+  text-align: left;
+}
+
+.language-option:hover {
+  border-color: var(--color-primary);
+  background: var(--color-background-secondary);
+}
+
+.language-option.active {
+  border-color: var(--color-primary-dark);
+  background: var(--gradient-primary-soft);
+  color: var(--color-primary-dark);
+  font-weight: 600;
+}
