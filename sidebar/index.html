@@ -1075,18 +1075,42 @@
             </div>
 
             <div class="od-body-v2 scroll-y">
-                <section class="od-stage-panel">
-                    <div class="od-stage-meta">
-                        <div class="od-form-group od-name-group">
-                            <label for="od-outfit-name-input" class="od-panel-label" data-i18n="outfit_detail.name_label">Tên outfit</label>
-                            <input id="od-outfit-name-input" class="od-editor-input" type="text" value="Outfit" maxlength="50">
+                <!-- Canvas stage (always at top for immediate visibility) -->
+                <div class="od-canvas-stage">
+                    <div class="od-canvas" id="od-canvas">
+                        <div class="od-canvas-bg" id="od-canvas-bg"></div>
+                        <div class="od-canvas-scene" id="od-canvas-scene" aria-hidden="true"></div>
+                        <div class="od-photo-frame" id="od-photo-frame">
+                            <img class="od-result-img" id="od-result-img-preview" src="" alt="Outfit result" loading="lazy" referrerpolicy="no-referrer">
                         </div>
+                        <div class="od-canvas-overlay" id="od-canvas-overlay"></div>
+                        <button id="od-canvas-deselect" class="od-canvas-deselect" type="button" aria-label="Bỏ chọn layer" data-i18n-aria-label="outfit_detail.deselect_layer"></button>
+                        <div id="od-layer-host" class="od-layer-host"></div>
+                    </div>
+                </div>
+
+                <!-- Ratio picker right below canvas -->
+                <div class="od-ratio-picker">
+                    <button class="od-ratio-btn active" data-ratio="1:1">1:1</button>
+                    <button class="od-ratio-btn" data-ratio="4:5">4:5</button>
+                    <button class="od-ratio-btn" data-ratio="4:6">4:6</button>
+                    <button class="od-ratio-btn" data-ratio="9:16">9:16</button>
+                    <button class="od-ratio-btn" data-ratio="16:9">16:9</button>
+                    <button class="od-ratio-btn" data-ratio="3:4">3:4</button>
+                </div>
+
+                <!-- Meta + controls panel -->
+                <section class="od-stage-panel">
+                    <!-- Outfit name + badges -->
+                    <div class="od-stage-meta">
+                        <input id="od-outfit-name-input" class="od-editor-input od-name-input" type="text" value="Outfit" maxlength="50" placeholder="Tên outfit...">
                         <div class="od-meta-row">
                             <span id="od-source-badge" class="od-meta-pill">AI try-on</span>
                             <span id="od-time-badge" class="od-meta-pill">Vừa tạo</span>
                         </div>
                     </div>
 
+                    <!-- Style presets (compact chips with color preview) -->
                     <div class="od-style-section">
                         <div class="od-section-head">
                             <span class="od-panel-label" data-i18n="outfit_detail.style_label">Preset social</span>
@@ -1094,55 +1118,29 @@
                         </div>
                         <div class="od-style-scroll">
                             <button class="od-style-card active" type="button" data-style-key="editorial">
-                                <span class="od-style-kicker">Feed-ready</span>
-                                <strong class="od-style-name">Editorial</strong>
-                                <span class="od-style-note">Khung sáng, chữ serif, gọn và sang.</span>
+                                <span class="od-style-dot" style="background: linear-gradient(160deg, #f0f0f0, #e8e8e8, #ffffff);"></span>
+                                <span class="od-style-name">Editorial</span>
                             </button>
                             <button class="od-style-card" type="button" data-style-key="street">
-                                <span class="od-style-kicker">City glow</span>
-                                <strong class="od-style-name">Street</strong>
-                                <span class="od-style-note">Đậm tương phản, hợp streetwear và nightlife.</span>
+                                <span class="od-style-dot" style="background: linear-gradient(160deg, #2a1838, #1a1020);"></span>
+                                <span class="od-style-name">Street</span>
                             </button>
                             <button class="od-style-card" type="button" data-style-key="soft">
-                                <span class="od-style-kicker">Soft post</span>
-                                <strong class="od-style-name">Soft Minimal</strong>
-                                <span class="od-style-note">Pastel nhẹ, hợp feed lifestyle sáng màu.</span>
+                                <span class="od-style-dot" style="background: linear-gradient(160deg, #fff8f0, #fff0f8, #f0f0ff);"></span>
+                                <span class="od-style-name">Soft</span>
                             </button>
                             <button class="od-style-card" type="button" data-style-key="after-dark">
-                                <span class="od-style-kicker">Story mode</span>
-                                <strong class="od-style-name">After Dark</strong>
-                                <span class="od-style-note">Story dọc, mood cinematic và glow sâu.</span>
+                                <span class="od-style-dot" style="background: linear-gradient(160deg, #2a1a3e, #1a1428, #0a0818);"></span>
+                                <span class="od-style-name">After Dark</span>
                             </button>
                             <button class="od-style-card" type="button" data-style-key="sun-kissed">
-                                <span class="od-style-kicker">Weekend</span>
-                                <strong class="od-style-name">Sun Kissed</strong>
-                                <span class="od-style-note">Tươi, ấm, hợp ảnh resort và outdoor.</span>
+                                <span class="od-style-dot" style="background: linear-gradient(160deg, #f5a623, #e060c0, #8060e0);"></span>
+                                <span class="od-style-name">Sun Kissed</span>
                             </button>
                         </div>
                     </div>
 
-                    <div class="od-ratio-picker">
-                        <button class="od-ratio-btn active" data-ratio="1:1">1:1</button>
-                        <button class="od-ratio-btn" data-ratio="4:5">4:5</button>
-                        <button class="od-ratio-btn" data-ratio="4:6">4:6</button>
-                        <button class="od-ratio-btn" data-ratio="9:16">9:16</button>
-                        <button class="od-ratio-btn" data-ratio="16:9">16:9</button>
-                        <button class="od-ratio-btn" data-ratio="3:4">3:4</button>
-                    </div>
-
-                    <div class="od-canvas-stage">
-                        <div class="od-canvas" id="od-canvas">
-                            <div class="od-canvas-bg" id="od-canvas-bg"></div>
-                            <div class="od-canvas-scene" id="od-canvas-scene" aria-hidden="true"></div>
-                            <div class="od-photo-frame" id="od-photo-frame">
-                                <img class="od-result-img" id="od-result-img-preview" src="" alt="Outfit result" loading="lazy" referrerpolicy="no-referrer">
-                            </div>
-                            <div class="od-canvas-overlay" id="od-canvas-overlay"></div>
-                            <button id="od-canvas-deselect" class="od-canvas-deselect" type="button" aria-label="Bỏ chọn layer" data-i18n-aria-label="outfit_detail.deselect_layer"></button>
-                            <div id="od-layer-host" class="od-layer-host"></div>
-                        </div>
-                    </div>
-
+                    <!-- Image tuning sliders -->
                     <div class="od-stage-tuning">
                         <div class="od-tune-card">
                             <div class="od-tune-head">
