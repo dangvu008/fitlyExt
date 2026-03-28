@@ -1,11 +1,10 @@
 {
     "manifest_version": 3,
     "name": "Fitly - Virtual Try-On",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "description": "Fitly AI - Thử đồ ảo trực tiếp trên trình duyệt. Chuột phải vào ảnh quần áo để thử đồ ngay!",
     "permissions": [
         "activeTab",
-        "alarms",
         "contextMenus",
         "scripting",
         "storage",
@@ -72,24 +71,6 @@
                 "content_scripts/auth_listener.js"
             ],
             "run_at": "document_end"
-        }
-    ],
-    "web_accessible_resources": [
-        {
-            "resources": [
-                "auth_callback.html",
-                "auth_callback.js",
-                "popup/result-popup.html",
-                "popup/popup.html",
-                "lib/*.js",
-                "extension/config.js",
-                "icons/*",
-                "content_scripts/image_picker_mode.js",
-                "content_scripts/region_capture_mode.js"
-            ],
-            "matches": [
-                "<all_urls>"
-            ]
         }
     ]
 }

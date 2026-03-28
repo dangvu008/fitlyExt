@@ -18,6 +18,29 @@ import { markSessionReady } from './background/session_ready_gate.js';
 import { initDemoState } from './background/ENVIRONMENT_CONFIG.js';
 import { cropScreenshot } from './background/crop_screenshot.js';
 
+function looksLikeImageUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    const trimmedUrl = url.trim();
+    if (!trimmedUrl) return false;
+    if (trimmedUrl.startsWith('data:image/')) return true;
+    if (trimmedUrl.startsWith('blob:')) return true;
+    return /\.(avif|bmp|gif|heic|heif|ico|jpe?g|jfif|png|svg|webp)(?:$|[?#])/i.test(trimmedUrl);
+}
+
+async function getFreshContextMenuImage(maxAgeMs = 2000) {
+    try {
+        const session = await chrome.storage.session.get(['last_context_menu_image', 'last_context_menu_timestamp']);
+        const imageInfo = session.last_context_menu_image;
+        const ts = session.last_context_menu_timestamp;
+        if (!imageInfo?.url || !ts) return null;
+        if ((Date.now() - ts) >= maxAgeMs) return null;
+        return imageInfo;
+    } catch (error) {
+        console.warn('[Fitly] Failed to read context menu image from session:', error);
+        return null;
+    }
+}
+
 // Khởi tạo Context Menus khi extension được cài đặt hoặc cập nhật
 chrome.runtime.onInstalled.addListener((details) => {
     const manifest = chrome.runtime.getManifest();
@@ -78,11 +101,12 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
         try {
             // Lấy URL ảnh từ context phù hợp
             // Priority 1: srcUrl (thẻ <img> trực tiếp)
-            // Priority 2: linkUrl (thẻ <a> với href là ảnh)
-            // Priority 3: Session storage (background-image hoặc element phức tạp)
-            let imageUrl = info.srcUrl || info.linkUrl || null;
+            // Priority 2: Session storage (background-image hoặc element phức tạp)
+            // Priority 3: linkUrl nếu chính link đó thật sự là ảnh
+            let imageUrl = info.srcUrl || null;
             let altText = '';
             let nearbyText = '';
+            const freshContextImage = await getFreshContextMenuImage();
 
             console.log('[Fitly][DEBUG-CTX] ====== CONTEXT MENU CLICK ======');
             console.log('[Fitly][DEBUG-CTX] menuItemId:', info.menuItemId);
@@ -92,31 +116,19 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
             console.log('[Fitly][DEBUG-CTX] mediaType:', info.mediaType || 'NULL');
             console.log('[Fitly][DEBUG-CTX] imageUrl (initial):', imageUrl?.substring(0, 100) || 'NULL');
 
-            // Nếu không có srcUrl/linkUrl, thử lấy từ session storage (content script đã detect)
+            // Nếu không có srcUrl, ưu tiên ảnh content script vừa detect thay vì linkUrl của product page
             if (!imageUrl) {
-                console.log('[Fitly][DEBUG-CTX] No srcUrl/linkUrl — checking session storage...');
-                try {
-                    const session = await chrome.storage.session.get(['last_context_menu_image', 'last_context_menu_timestamp']);
-                    console.log('[Fitly][DEBUG-CTX] Session data:', JSON.stringify({
-                        hasImage: !!session.last_context_menu_image,
-                        timestamp: session.last_context_menu_timestamp,
-                        age: session.last_context_menu_timestamp ? (Date.now() - session.last_context_menu_timestamp) + 'ms' : 'N/A'
-                    }));
-
-                    // Chỉ dùng nếu detect trong vòng 2 giây (tránh dùng data cũ)
-                    if (session.last_context_menu_image &&
-                        session.last_context_menu_timestamp &&
-                        (Date.now() - session.last_context_menu_timestamp) < 2000) {
-
-                        imageUrl = session.last_context_menu_image.url;
-                        altText = session.last_context_menu_image.altText || '';
-                        nearbyText = session.last_context_menu_image.nearbyText || '';
-                        console.log('[Fitly][DEBUG-CTX] Got imageUrl from session:', imageUrl?.substring(0, 100));
-                    } else {
-                        console.log('[Fitly][DEBUG-CTX] Session data too old or missing');
-                    }
-                } catch (e) {
-                    console.warn('[Fitly] Failed to get context menu image from session:', e);
+                console.log('[Fitly][DEBUG-CTX] No srcUrl — checking fresh session image...');
+                if (freshContextImage?.url) {
+                    imageUrl = freshContextImage.url;
+                    altText = freshContextImage.altText || '';
+                    nearbyText = freshContextImage.nearbyText || '';
+                    console.log('[Fitly][DEBUG-CTX] Got imageUrl from session:', imageUrl?.substring(0, 100));
+                } else if (looksLikeImageUrl(info.linkUrl)) {
+                    imageUrl = info.linkUrl;
+                    console.log('[Fitly][DEBUG-CTX] Using linkUrl because it looks like an image');
+                } else {
+                    console.log('[Fitly][DEBUG-CTX] Session image missing/stale and linkUrl is not an image');
                 }
             }
 
@@ -212,6 +224,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 'content_scripts/strategies/visual_heuristic.js',
                 'content_scripts/detect_clothing_image.js',
                 'content_scripts/image_detection_orchestrator.js',
+                'content_scripts/extract_product_metadata.js',
                 'content_scripts/inject_image_hover_button.js',
             ]
         }).catch(err => {

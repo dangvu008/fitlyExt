@@ -285,6 +285,20 @@
             }
 
             /* ===== COMPACT MODE: single Fitly icon button ===== */
+            .fitly-compact-shell {
+                position: absolute;
+                top: 6px;
+                right: 6px;
+                display: flex;
+                flex-direction: column;
+                align-items: flex-end;
+                gap: 6px;
+                pointer-events: none;
+            }
+            .fitly-compact-shell.interactive {
+                pointer-events: auto;
+            }
+
             .fitly-compact-trigger {
                 position: relative;
                 width: 34px;
@@ -506,7 +520,7 @@
          * Create a Shadow DOM host with full-mode buttons (Try On + Wardrobe).
          * Shadow DOM ensures COMPLETE CSS isolation from website styles.
          */
-        function createFullButtonShadow(imageUrl, pageUrl, sourceElement) {
+        function createFullButtonShadow(imageUrl, pageUrl, sourceElement, anchorElement) {
             const host = document.createElement('div');
             host.setAttribute('data-fitly-shadow-host', '1');
             host.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;z-index:2147483647;pointer-events:none;';
@@ -541,13 +555,19 @@
                 try {
                     const timeoutId = setTimeout(() => { }, 5000);
                     try {
-                        const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl);
+                        const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl, anchorElement);
+                        const meta = typeof window.__fitlyExtractProductMetadata === 'function'
+                            ? window.__fitlyExtractProductMetadata(sourceElement, anchorElement)
+                            : {};
                         await chrome.runtime.sendMessage({
                             type: 'CONTEXT_TRYON_IMAGE',
                             data: {
                                 srcUrl: resolved.transferUrl,
                                 originalUrl: resolved.originalUrl,
                                 pageUrl: pageUrl || window.location.href,
+                                altText: meta.altText || '',
+                                productTitle: meta.productTitle || '',
+                                nearbyText: meta.nearbyText || '',
                             }
                         });
                     } finally {
@@ -593,13 +613,19 @@
                 try {
                     const timeoutId = setTimeout(() => { }, 5000);
                     try {
-                        const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl);
+                        const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl, anchorElement);
+                        const meta = typeof window.__fitlyExtractProductMetadata === 'function'
+                            ? window.__fitlyExtractProductMetadata(sourceElement, anchorElement)
+                            : {};
                         await chrome.runtime.sendMessage({
                             type: 'CONTEXT_ADD_WARDROBE',
                             data: {
                                 srcUrl: resolved.transferUrl,
                                 originalUrl: resolved.originalUrl,
                                 pageUrl: pageUrl || window.location.href,
+                                altText: meta.altText || '',
+                                productTitle: meta.productTitle || '',
+                                nearbyText: meta.nearbyText || '',
                             }
                         });
                     } finally {
@@ -640,7 +666,7 @@
         // SHADOW DOM BUTTON FACTORY — COMPACT MODE
         // ==========================================
 
-        function createCompactButtonShadow(imageUrl, pageUrl, sourceElement) {
+        function createCompactButtonShadow(imageUrl, pageUrl, sourceElement, anchorElement) {
             const host = document.createElement('div');
             host.setAttribute('data-fitly-shadow-host', '1');
             host.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;z-index:2147483647;pointer-events:none;';
@@ -653,7 +679,7 @@
 
             // Wrapper for trigger + dropdown
             const wrapper = document.createElement('div');
-            wrapper.style.cssText = 'position:absolute;top:6px;right:6px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none;';
+            wrapper.className = 'fitly-compact-shell';
 
             // Trigger button (Fitly icon)
             const trigger = document.createElement('button');
@@ -666,6 +692,10 @@
             dropdown.className = 'fitly-compact-dropdown';
 
             let closeDropdownTimer = null;
+
+            function setCompactInteractive(isInteractive) {
+                wrapper.classList.toggle('interactive', Boolean(isInteractive));
+            }
 
             function clearCloseDropdownTimer() {
                 if (closeDropdownTimer) {
@@ -682,13 +712,18 @@
             function scheduleCloseDropdown() {
                 clearCloseDropdownTimer();
                 closeDropdownTimer = window.setTimeout(() => {
+                    if (wrapper.matches(':hover')) {
+                        closeDropdownTimer = null;
+                        return;
+                    }
                     dropdown.classList.remove('open');
                     closeDropdownTimer = null;
-                }, 160);
+                }, 320);
             }
 
             function keepCompactMenuAlive() {
                 clearCloseDropdownTimer();
+                setCompactInteractive(true);
                 trigger.classList.add('visible');
             }
 
@@ -706,13 +741,19 @@
                 try {
                     const timeoutId = setTimeout(() => { }, 5000);
                     try {
-                        const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl);
+                        const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl, anchorElement);
+                        const meta = typeof window.__fitlyExtractProductMetadata === 'function'
+                            ? window.__fitlyExtractProductMetadata(sourceElement, anchorElement)
+                            : {};
                         await chrome.runtime.sendMessage({
                             type: 'CONTEXT_TRYON_IMAGE',
                             data: {
                                 srcUrl: resolved.transferUrl,
                                 originalUrl: resolved.originalUrl,
-                                pageUrl: pageUrl || window.location.href
+                                pageUrl: pageUrl || window.location.href,
+                                altText: meta.altText || '',
+                                productTitle: meta.productTitle || '',
+                                nearbyText: meta.nearbyText || '',
                             }
                         });
                     } finally {
@@ -746,13 +787,19 @@
                 try {
                     const timeoutId = setTimeout(() => { }, 5000);
                     try {
-                        const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl);
+                        const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl, anchorElement);
+                        const meta = typeof window.__fitlyExtractProductMetadata === 'function'
+                            ? window.__fitlyExtractProductMetadata(sourceElement, anchorElement)
+                            : {};
                         await chrome.runtime.sendMessage({
                             type: 'CONTEXT_ADD_WARDROBE',
                             data: {
                                 srcUrl: resolved.transferUrl,
                                 originalUrl: resolved.originalUrl,
-                                pageUrl: pageUrl || window.location.href
+                                pageUrl: pageUrl || window.location.href,
+                                altText: meta.altText || '',
+                                productTitle: meta.productTitle || '',
+                                nearbyText: meta.nearbyText || '',
                             }
                         });
                     } finally {
@@ -785,13 +832,12 @@
                 e.stopPropagation();
                 e.stopImmediatePropagation(); // FIX #1
                 clearCloseDropdownTimer();
+                setCompactInteractive(true);
                 dropdown.classList.toggle('open');
             });
 
-            [trigger, dropdown].forEach((node) => {
-                node.addEventListener('mouseenter', keepCompactMenuAlive);
-                node.addEventListener('mouseleave', scheduleCloseDropdown);
-            });
+            wrapper.addEventListener('mouseenter', keepCompactMenuAlive);
+            wrapper.addEventListener('mouseleave', scheduleCloseDropdown);
 
             wrapper.appendChild(trigger);
             wrapper.appendChild(dropdown);
@@ -800,34 +846,260 @@
             return { host, shadow, trigger, wrapper, keepCompactMenuAlive, closeDropdown };
         }
 
-        async function resolveImageForTransfer(imageUrl, sourceElement, sourcePageUrl = window.location.href) {
-            const originalUrl = imageUrl;
-            if (!imageUrl) return { transferUrl: imageUrl, originalUrl };
-            if (imageUrl.startsWith('data:')) return { transferUrl: imageUrl, originalUrl };
+        function isFitlyOwnedNode(node) {
+            return !!node?.closest?.('[data-fitly-shadow-host]');
+        }
 
-            if (sourceElement?.tagName === 'IMG') {
-                const fromCanvas = imageElementToDataUrl(sourceElement);
+        function isVisuallyAvailableElement(element) {
+            if (!element?.isConnected) return false;
+
+            const rect = element.getBoundingClientRect?.();
+            if (!rect || rect.width < 40 || rect.height < 40) return false;
+
+            try {
+                const style = window.getComputedStyle(element);
+                if (style.display === 'none' || style.visibility === 'hidden') return false;
+                if (parseFloat(style.opacity || '1') < 0.05) return false;
+            } catch (_) {
+                return false;
+            }
+
+            if (element.closest?.('[hidden], [inert], [aria-hidden="true"]')) {
+                return false;
+            }
+
+            return true;
+        }
+
+        function getClosestCarouselSlide(element) {
+            return element?.closest?.(
+                '.slider__item[data-media-id], .slider__item[role="group"], .swiper-slide, .splide__slide, [data-media-id][role="group"]'
+            ) || null;
+        }
+
+        function isActiveCarouselSlide(slide) {
+            if (!slide) return false;
+
+            const classList = slide.classList;
+            if (
+                classList?.contains('is-active') ||
+                classList?.contains('is-selected') ||
+                classList?.contains('is-current') ||
+                classList?.contains('swiper-slide-active') ||
+                classList?.contains('splide__slide--active')
+            ) {
+                return true;
+            }
+
+            if (slide.getAttribute?.('aria-current') === 'true') return true;
+            if (slide.getAttribute?.('aria-hidden') === 'false') return true;
+            if (slide.getAttribute?.('data-active') === 'true') return true;
+
+            return false;
+        }
+
+        function hasExplicitActiveSiblingSlide(slide) {
+            const siblings = Array.from(slide?.parentElement?.children || []);
+            return siblings.some((sibling) => sibling !== slide && isActiveCarouselSlide(sibling));
+        }
+
+        function isInsideInactiveCarouselSlide(element) {
+            const slide = getClosestCarouselSlide(element);
+            if (!slide) return false;
+
+            const mediaContext = slide.closest?.(
+                'media-gallery, .media-gallery, .main-image, carousel-slider, .product-gallery, .product-media-wrapper'
+            );
+            if (!mediaContext) return false;
+
+            if (isActiveCarouselSlide(slide)) return false;
+            return hasExplicitActiveSiblingSlide(slide);
+        }
+
+        function isProductMediaStateMutationTarget(node) {
+            if (!node || node.nodeType !== Node.ELEMENT_NODE) return false;
+            if (node.hasAttribute?.('data-fitly-shadow-host')) return false;
+
+            if (node.matches?.(
+                '.slider__item, .product-media-wrapper, .product-media, media-gallery, .media-gallery, carousel-slider, .main-image'
+            )) {
+                return true;
+            }
+
+            return !!node.closest?.(
+                'media-gallery, .media-gallery, carousel-slider, .main-image, .slider__item[data-media-id], .product-media-wrapper[data-media-id]'
+            );
+        }
+
+        function addLiveImageCandidate(candidateMap, element, pointX, pointY, stackIndex, depth, pointIndex, preferredElement, anchorRect) {
+            if (!element || isFitlyOwnedNode(element)) return;
+            if (!isVisuallyAvailableElement(element)) return;
+
+            const rect = element.getBoundingClientRect?.();
+            if (!rect || pointX < rect.left || pointX > rect.right || pointY < rect.top || pointY > rect.bottom) {
+                return;
+            }
+
+            const liveImageUrl = getImageUrl(element);
+            if (!liveImageUrl) return;
+
+            let score = 220 - (stackIndex * 24) - (depth * 14) - (pointIndex * 8);
+            if (element.tagName === 'IMG') score += 26;
+            if (element.tagName === 'PICTURE') score += 10;
+            if (preferredElement && element === preferredElement) score += 30;
+            if (preferredElement?.contains?.(element)) score += 16;
+            if (element?.contains?.(preferredElement)) score += 20;
+
+            if (anchorRect) {
+                const overlapWidth = Math.max(0, Math.min(rect.right, anchorRect.right) - Math.max(rect.left, anchorRect.left));
+                const overlapHeight = Math.max(0, Math.min(rect.bottom, anchorRect.bottom) - Math.max(rect.top, anchorRect.top));
+                const overlapArea = overlapWidth * overlapHeight;
+                const anchorArea = Math.max(1, anchorRect.width * anchorRect.height);
+                score += Math.round((overlapArea / anchorArea) * 40);
+            }
+
+            const existing = candidateMap.get(element);
+            if (!existing || score > existing.score) {
+                candidateMap.set(element, {
+                    element,
+                    imageUrl: liveImageUrl,
+                    score,
+                });
+            }
+        }
+
+        function collectLiveImageCandidatesFromNode(node, pointX, pointY, stackIndex, pointIndex, candidateMap, preferredElement, anchorRect) {
+            let current = node;
+            let depth = 0;
+
+            while (current && current !== document.body && depth < 5) {
+                addLiveImageCandidate(candidateMap, current, pointX, pointY, stackIndex, depth, pointIndex, preferredElement, anchorRect);
+
+                if (current.tagName === 'PICTURE') {
+                    addLiveImageCandidate(candidateMap, current.querySelector('img'), pointX, pointY, stackIndex, depth + 1, pointIndex, preferredElement, anchorRect);
+                }
+
+                if (typeof current.querySelector === 'function') {
+                    addLiveImageCandidate(candidateMap, current.querySelector('img'), pointX, pointY, stackIndex, depth + 1, pointIndex, preferredElement, anchorRect);
+                    addLiveImageCandidate(
+                        candidateMap,
+                        current.querySelector('[style*="background-image"], [style*="background:"]'),
+                        pointX,
+                        pointY,
+                        stackIndex,
+                        depth + 1,
+                        pointIndex,
+                        preferredElement,
+                        anchorRect
+                    );
+                }
+
+                current = current.parentElement;
+                depth += 1;
+            }
+        }
+
+        function findLiveImageCandidate(sourceElement, anchorElement, fallbackImageUrl) {
+            const referenceElement = anchorElement || sourceElement;
+            const anchorRect = referenceElement?.getBoundingClientRect?.();
+
+            if (!anchorRect || anchorRect.width < 40 || anchorRect.height < 40) {
+                return {
+                    element: sourceElement,
+                    imageUrl: fallbackImageUrl,
+                };
+            }
+
+            const points = [
+                [anchorRect.left + (anchorRect.width / 2), anchorRect.top + (anchorRect.height / 2)],
+                [anchorRect.left + (anchorRect.width / 2), anchorRect.top + (anchorRect.height * 0.35)],
+                [anchorRect.left + (anchorRect.width * 0.35), anchorRect.top + (anchorRect.height / 2)],
+                [anchorRect.left + (anchorRect.width * 0.65), anchorRect.top + (anchorRect.height / 2)],
+            ];
+
+            const candidateMap = new Map();
+
+            points.forEach(([pointX, pointY], pointIndex) => {
+                if (pointX < 0 || pointY < 0 || pointX > window.innerWidth || pointY > window.innerHeight) {
+                    return;
+                }
+
+                const stack = typeof document.elementsFromPoint === 'function'
+                    ? document.elementsFromPoint(pointX, pointY)
+                    : [document.elementFromPoint(pointX, pointY)];
+
+                stack
+                    .filter(Boolean)
+                    .filter(node => !isFitlyOwnedNode(node))
+                    .forEach((node, stackIndex) => {
+                        collectLiveImageCandidatesFromNode(
+                            node,
+                            pointX,
+                            pointY,
+                            stackIndex,
+                            pointIndex,
+                            candidateMap,
+                            sourceElement,
+                            anchorRect
+                        );
+                    });
+            });
+
+            if (candidateMap.size === 0) {
+                [sourceElement, anchorElement].filter(Boolean).forEach((element, index) => {
+                    addLiveImageCandidate(
+                        candidateMap,
+                        element,
+                        anchorRect.left + (anchorRect.width / 2),
+                        anchorRect.top + (anchorRect.height / 2),
+                        index,
+                        0,
+                        0,
+                        sourceElement,
+                        anchorRect
+                    );
+                });
+            }
+
+            const ranked = [...candidateMap.values()].sort((a, b) => b.score - a.score);
+            return ranked[0] || {
+                element: sourceElement,
+                imageUrl: fallbackImageUrl,
+            };
+        }
+
+        async function resolveImageForTransfer(imageUrl, sourceElement, sourcePageUrl = window.location.href, anchorElement = sourceElement) {
+            const liveCandidate = findLiveImageCandidate(sourceElement, anchorElement, imageUrl);
+            const resolvedElement = liveCandidate?.element || sourceElement;
+            const resolvedImageUrl = liveCandidate?.imageUrl || imageUrl;
+            const originalUrl = resolvedImageUrl;
+
+            if (!resolvedImageUrl) return { transferUrl: resolvedImageUrl, originalUrl };
+            if (resolvedImageUrl.startsWith('data:')) return { transferUrl: resolvedImageUrl, originalUrl };
+
+            if (resolvedElement?.tagName === 'IMG') {
+                const fromCanvas = imageElementToDataUrl(resolvedElement);
                 if (fromCanvas) return { transferUrl: fromCanvas, originalUrl };
             }
 
-            if (imageUrl.startsWith('blob:')) {
+            if (resolvedImageUrl.startsWith('blob:')) {
                 try {
-                    const response = await fetch(imageUrl);
+                    const response = await fetch(resolvedImageUrl);
                     if (response.ok) {
                         const blob = await response.blob();
                         const dataUrl = await blobToDataUrl(blob);
-                        return { transferUrl: dataUrl || imageUrl, originalUrl };
+                        return { transferUrl: dataUrl || resolvedImageUrl, originalUrl };
                     }
                 } catch (_) { /* noop */ }
-                return { transferUrl: imageUrl, originalUrl };
+                return { transferUrl: resolvedImageUrl, originalUrl };
             }
 
-            if (imageUrl.startsWith('http')) {
-                const fetched = await fetchUrlToDataUrl(imageUrl, sourcePageUrl);
+            if (resolvedImageUrl.startsWith('http')) {
+                const fetched = await fetchUrlToDataUrl(resolvedImageUrl, sourcePageUrl);
                 if (fetched) return { transferUrl: fetched, originalUrl };
             }
 
-            return { transferUrl: imageUrl, originalUrl };
+            return { transferUrl: resolvedImageUrl, originalUrl };
         }
 
         function imageElementToDataUrl(imgEl) {
@@ -1066,6 +1338,16 @@
 
             const imgSrc = (el.currentSrc || el.src || el.dataset.src || '').slice(-60);
 
+            if (!isVisuallyAvailableElement(el)) {
+                delete el.dataset.fitlyAttached;
+                return;
+            }
+
+            if (isInsideInactiveCarouselSlide(el)) {
+                delete el.dataset.fitlyAttached;
+                return;
+            }
+
             // FIX #8: Skip images inside video contexts (video players, posters, thumbnails)
             if (isInsideVideoContext(el)) {
                 return;
@@ -1153,22 +1435,15 @@
                 }
             } catch (e) { /* skip */ }
 
-            let parentEl = anchor.parentElement;
-            for (let i = 0; i < 5 && parentEl; i++) {
-                try {
-                    const ov = window.getComputedStyle(parentEl).overflow;
-                    if (ov === 'hidden' || ov === 'clip') {
-                        parentEl.style.overflow = 'visible';
-                    }
-                } catch (e) { /* skip */ }
-                parentEl = parentEl.parentElement;
-            }
+            // FIX: REMOVED the ancestor overflow: visible loop.
+            // Forcing overflow: visible on ancestors breaks grid/scroller layouts on sites like Facebook.
+            // If a button is clipped, it's better than breaking the entire page layout.
 
             const isCompact = rect.width < COMPACT_THRESHOLD;
 
             if (isCompact) {
                 // COMPACT MODE — Shadow DOM with single icon trigger + dropdown
-                const { host, trigger, keepCompactMenuAlive, closeDropdown } = createCompactButtonShadow(imageUrl, window.location.href, el);
+                const { host, trigger, wrapper, keepCompactMenuAlive, closeDropdown } = createCompactButtonShadow(imageUrl, window.location.href, el, anchor);
                 anchor.appendChild(host);
 
                 let hideTriggerTimer = null;
@@ -1189,10 +1464,15 @@
                 function scheduleHideTrigger() {
                     clearHideTriggerTimer();
                     hideTriggerTimer = window.setTimeout(() => {
+                        if (anchor.matches(':hover') || wrapper.matches(':hover')) {
+                            hideTriggerTimer = null;
+                            return;
+                        }
                         closeDropdown();
                         trigger.classList.remove('visible');
+                        wrapper.classList.remove('interactive');
                         hideTriggerTimer = null;
-                    }, 180);
+                    }, 320);
                 }
 
                 anchor.addEventListener('mouseenter', showTrigger);
@@ -1201,7 +1481,7 @@
                 });
             } else {
                 // FULL MODE — Shadow DOM with 2 buttons
-                const { host, container } = createFullButtonShadow(imageUrl, window.location.href, el);
+                const { host, container } = createFullButtonShadow(imageUrl, window.location.href, el, anchor);
                 anchor.appendChild(host);
 
                 anchor.addEventListener('mouseenter', () => {
@@ -1225,34 +1505,41 @@
          * Climbs DOM tree from the image, looking for a container where
          * absolutely-positioned children won't be clipped.
          */
-        function findSafeContainer(img) {
-            let el = img.parentElement;
-            while (el && el !== document.body) {
-                try {
-                    const style = window.getComputedStyle(el);
-                    const overflow = (style.overflow || '') + (style.overflowX || '') + (style.overflowY || '');
-                    // If parent has overflow:hidden → continue climbing
-                    if (overflow.includes('hidden') || overflow.includes('clip')) {
-                        el = el.parentElement;
-                        continue;
-                    }
-                    // Found safe container — ensure it has positioning context
-                    if (style.position === 'static') {
-                        el.style.position = 'relative';
-                    }
-                    return el;
-                } catch (e) {
-                    el = el.parentElement;
+    function findSafeContainer(img) {
+        // Skip for social media domains where layout is extremely fragile
+        const isSocialMedia = /facebook\.com|instagram\.com|pinterest\.com/.test(window.location.hostname);
+        
+        let container = img.parentElement;
+        if (!container) return document.body;
+
+        // On social media, NEVER modify the parent's style. Just use it as is.
+        if (isSocialMedia) return container;
+
+        const maxDepth = 3;
+        let current = container;
+        for (let i = 0; i < maxDepth; i++) {
+            if (!current || current === document.body) break;
+            try {
+                const style = window.getComputedStyle(current);
+                const pos = style.position;
+                const isStatic = pos === 'static';
+
+                if (!isStatic) return current;
+
+                // Simple heuristic: if it's a small container, it's probably safe to make it relative
+                const rect = current.getBoundingClientRect();
+                if (rect.width > 0 && rect.width < 1000) {
+                    current.style.position = 'relative';
+                    return current;
                 }
+            } catch (e) {
+                // Style calculation failed, skip this element
             }
-            // Fallback: use image's direct parent
-            const wrapper = img.parentElement;
-            if (wrapper) {
-                wrapper.style.position = 'relative';
-                wrapper.style.overflow = 'visible';
-            }
-            return wrapper;
+            current = current.parentElement;
         }
+
+        return container;
+    }
 
         // ==========================================
         // SCAN & OBSERVE
@@ -1321,13 +1608,27 @@
         const observer = new MutationObserver((mutations) => {
             if (scanTimeout) clearTimeout(scanTimeout);
             scanTimeout = setTimeout(() => {
+                let shouldReinjectProductMedia = false;
+
                 for (const mutation of mutations) {
                     // Handle attribute changes (src updated on existing images)
-                    if (mutation.type === 'attributes' && mutation.target.tagName === 'IMG') {
-                        const img = mutation.target;
-                        if (mutation.attributeName === 'src' || mutation.attributeName === 'srcset') {
-                            delete img.dataset.fitlyAttached;
-                            attachHoverButton(img);
+                    if (mutation.type === 'attributes') {
+                        if (mutation.target.tagName === 'IMG') {
+                            const img = mutation.target;
+                            if (mutation.attributeName === 'src' || mutation.attributeName === 'srcset') {
+                                delete img.dataset.fitlyAttached;
+                                attachHoverButton(img);
+                            }
+                        }
+
+                        if (
+                            isProductDetailPage &&
+                            (mutation.attributeName === 'class' ||
+                                mutation.attributeName === 'aria-hidden' ||
+                                mutation.attributeName === 'hidden') &&
+                            isProductMediaStateMutationTarget(mutation.target)
+                        ) {
+                            shouldReinjectProductMedia = true;
                         }
                         continue;
                     }
@@ -1337,6 +1638,10 @@
 
                         // Skip our own shadow hosts
                         if (node.hasAttribute?.('data-fitly-shadow-host')) continue;
+
+                        if (isProductDetailPage && isProductMediaStateMutationTarget(node)) {
+                            shouldReinjectProductMedia = true;
+                        }
 
                         if (node.tagName === 'IMG') {
                             attachHoverButton(node);
@@ -1358,6 +1663,10 @@
                         });
                     }
                 }
+
+                if (shouldReinjectProductMedia) {
+                    reinjectButtons();
+                }
             }, 300);
         });
 
@@ -1365,7 +1674,7 @@
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: ['src', 'srcset'],
+            attributeFilter: ['src', 'srcset', 'class', 'aria-hidden', 'hidden'],
         });
 
         // ==========================================
