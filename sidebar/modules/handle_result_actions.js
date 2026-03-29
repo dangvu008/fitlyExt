@@ -392,7 +392,7 @@ async function handleResultRegenerate() {
  *
  * @param {string} presetText - Nội dung chỉnh sửa từ preset button (đã hardcode)
  */
-async function handlePresetEdit(presetText) {
+async function handlePresetEdit(presetText, editScope = 'auto') {
     const progressNote = $('edit-progress-note');
     const resultImage = $('inline-result-image');
 
@@ -435,7 +435,7 @@ async function handlePresetEdit(presetText) {
 
         const response = await chrome.runtime.sendMessage({
             type: 'EDIT_IMAGE',
-            data: { imageUrl: resultImage.src, editRequest: presetText, modelUrl }
+            data: { imageUrl: resultImage.src, editRequest: presetText, modelUrl, editScope }
         });
 
         if (response?.success && response?.resultImage) {
@@ -482,8 +482,128 @@ function handleSatisfied() {
 }
 
 /**
+ * _createCompositeImage — Ghép 3 ảnh (model | clothing | result) thành 1 ảnh ngang
+ * Dùng offscreen Canvas API. Return base64 JPEG.
+ *
+ * @param {string} modelUrl    - URL ảnh toàn thân
+ * @param {string} clothingUrl - URL ảnh quần áo
+ * @param {string} resultUrl   - URL ảnh kết quả try-on
+ * @returns {Promise<string|null>} base64 data URL hoặc null nếu fail
+ */
+async function _createCompositeImage(modelUrl, clothingUrl, resultUrl) {
+    const TARGET_HEIGHT = 600; // px — mỗi ảnh resize về height này
+
+    /** Load image từ URL, return Image element */
+    function loadImg(url) {
+        return new Promise((resolve) => {
+            if (!url) { resolve(null); return; }
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => resolve(img);
+            img.onerror = () => resolve(null);
+            img.src = url;
+        });
+    }
+
+    try {
+        const [modelImg, clothingImg, resultImg] = await Promise.all([
+            loadImg(modelUrl),
+            loadImg(clothingUrl),
+            loadImg(resultUrl),
+        ]);
+
+        // Collect loaded images — skip null entries
+        const images = [modelImg, clothingImg, resultImg].filter(Boolean);
+        if (images.length === 0) return null;
+
+        // Calculate scaled widths maintaining aspect ratios
+        const scaledImages = images.map(img => {
+            const scale = TARGET_HEIGHT / img.naturalHeight;
+            return {
+                img,
+                w: Math.round(img.naturalWidth * scale),
+                h: TARGET_HEIGHT,
+            };
+        });
+
+        // Add label padding
+        const LABEL_HEIGHT = 28;
+        const GAP = 4;
+        const totalWidth = scaledImages.reduce((sum, s) => sum + s.w, 0) + GAP * (scaledImages.length - 1);
+        const totalHeight = TARGET_HEIGHT + LABEL_HEIGHT;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = totalWidth;
+        canvas.height = totalHeight;
+        const ctx = canvas.getContext('2d');
+
+        // Background
+        ctx.fillStyle = '#1a1a1a';
+        ctx.fillRect(0, 0, totalWidth, totalHeight);
+
+        // Draw images side-by-side
+        const labels = ['Model', 'Clothing', 'Result'];
+        let x = 0;
+        scaledImages.forEach((s, i) => {
+            ctx.drawImage(s.img, x, 0, s.w, s.h);
+
+            // Label below each image
+            ctx.fillStyle = 'rgba(255,255,255,0.8)';
+            ctx.font = 'bold 14px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(labels[i] || '', x + s.w / 2, TARGET_HEIGHT + 18);
+
+            x += s.w + GAP;
+        });
+
+        return canvas.toDataURL('image/jpeg', 0.8);
+    } catch (err) {
+        console.warn('[Fitly] Composite image creation failed:', err.message);
+        return null;
+    }
+}
+
+/**
+ * _submitRefundReport — Fire-and-forget: gửi refund report lên backend
+ * Không block UI. Lỗi chỉ log warning.
+ */
+function _submitRefundReport(targetResult, effectiveRefundAmount) {
+    const modelUrl = targetResult?.modelUrl || state.modelImage || null;
+    const clothingUrl = targetResult?.clothingUrl || state.clothingImage || null;
+    const resultUrl = targetResult?.imageUrl || null;
+    const tryonHistoryId = targetResult?.tryonHistoryId || null;
+
+    // Fire-and-forget: create composite → upload → save report
+    _createCompositeImage(modelUrl, clothingUrl, resultUrl)
+        .then(compositeBase64 => {
+            return chrome.runtime.sendMessage({
+                type: 'SUBMIT_REFUND_REPORT',
+                data: {
+                    tryonHistoryId,
+                    modelImageUrl: modelUrl,
+                    clothingImageUrl: clothingUrl,
+                    resultImageUrl: resultUrl,
+                    compositeImageBase64: compositeBase64,
+                    reason: 'User reported wrong identity in try-on result',
+                    refundAmount: effectiveRefundAmount,
+                },
+            });
+        })
+        .then(res => {
+            if (res?.success) {
+                console.log('[Fitly] Refund report submitted:', res.reportId);
+            } else {
+                console.warn('[Fitly] Refund report failed:', res?.error);
+            }
+        })
+        .catch(err => {
+            console.warn('[Fitly] Refund report submission error:', err.message);
+        });
+}
+
+/**
  * handleUnsatisfied — User reports result is wrong
- * Refunds gems and hides satisfaction bar
+ * Refunds gems, submits refund report (with composite image), and hides satisfaction bar
  */
 async function handleUnsatisfied() {
     const unsatisfiedBtn = $('result-unsatisfied-btn');
@@ -518,6 +638,8 @@ async function handleUnsatisfied() {
             if (satisfactionBar) satisfactionBar.classList.add('hidden');
             // Still mark as refunded to prevent future attempts
             if (refundResultId != null) await _markResultRefunded(refundResultId);
+            // Still submit report for tracking even if no refund needed
+            if (targetResult) _submitRefundReport(targetResult, 0);
             // Still delete the result
             if (refundResultId != null) {
                 const targetId = isNaN(Number(refundResultId)) ? refundResultId : Number(refundResultId);
@@ -546,6 +668,10 @@ async function handleUnsatisfied() {
             if (refundResultId != null) {
                 await _markResultRefunded(refundResultId);
             }
+
+            // Fire-and-forget: submit refund report with composite image
+            // MUST capture targetResult data BEFORE deleteResult removes it
+            if (targetResult) _submitRefundReport(targetResult, effectiveRefundAmount);
 
             state.gemsBalance = response.newBalance ?? response.gems_remaining ?? (state.gemsBalance + GEM_COST_STANDARD);
             updateUI();

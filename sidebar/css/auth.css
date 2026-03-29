@@ -198,7 +198,7 @@
 /* Nút Google khi đứng một mình: full-width có text */
 .social-btn.google.solo {
   width: 100%;
-  border-radius: 14px;
+  border-radius: var(--radius-full);
   height: 52px;
   gap: 12px;
   padding: 0 20px;

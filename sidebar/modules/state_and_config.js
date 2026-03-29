@@ -51,6 +51,7 @@ const state = {
     recentClothing: [],
     showRecentClothing: false,
     userModels: [],
+    modelImageOffsets: {},
     defaultModelId: null,
     selectedModelId: null,
     results: [],
@@ -74,7 +75,7 @@ const GEM_COST_HD = 10;
 const GEM_COST_EDIT = 8;
 const GEM_COST_TRANSFER = 10;
 const GEM_COST_ANALYZE = 1;
-const MAX_SELECTED_ITEMS = 5;
+const MAX_SELECTED_ITEMS = 6;
 
 const SAMPLE_WARDROBE_ITEMS = [
     {

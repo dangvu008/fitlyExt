@@ -173,24 +173,7 @@ function setupEventListeners() {
     // Region Capture button in sidebar — inject capture script into active tab
     document.getElementById('sidebar-region-capture-btn')?.addEventListener('click', (e) => {
         e.stopPropagation(); // Prevent triggering clothingImageContainer click
-        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-            const tab = tabs?.[0];
-            if (!tab) return;
-            const url = tab.url || '';
-            if (url.startsWith('chrome://') || url.startsWith('chrome-extension://') || url.startsWith('about:') || url.startsWith('edge://')) {
-                showToast('❌ Không thể chụp trên trang hệ thống. Hãy mở trang web bán hàng.', 'error');
-                return;
-            }
-            chrome.scripting.executeScript({
-                target: { tabId: tab.id },
-                files: ['content_scripts/region_capture_mode.js']
-            }).then(() => {
-                showToast('📷 Kéo chọn vùng ảnh quần áo trên trang web', 'info');
-            }).catch((err) => {
-                console.warn('[Fitly Sidebar] Failed to inject region capture:', err.message);
-                showToast('❌ Không thể chạy trên trang này', 'error');
-            });
-        });
+        startRegionCaptureSelection();
     });
 
     elements.tryOnBtn?.addEventListener('click', (e) => processTryOn(e));
@@ -210,11 +193,30 @@ function setupEventListeners() {
     document.querySelectorAll('.edit-suggestion-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             const suggestion = btn.dataset.suggestion;
+            const editScope = btn.closest('.edit-tab-panel')?.dataset.panel || 'auto';
             if (suggestion) {
                 btn.classList.add('active');
                 setTimeout(() => btn.classList.remove('active'), 500);
-                handlePresetEdit(suggestion);
+                handlePresetEdit(suggestion, editScope);
             }
+        });
+    });
+    // Edit tabs — only relevant if more quick-edit scopes are re-enabled later
+    document.querySelectorAll('.edit-tab-btn').forEach(tabBtn => {
+        tabBtn.addEventListener('click', () => {
+            const tabId = tabBtn.dataset.tab;
+            if (!tabId) return;
+            // Deactivate all tabs + panels
+            document.querySelectorAll('.edit-tab-btn').forEach(b => {
+                b.classList.remove('active');
+                b.setAttribute('aria-selected', 'false');
+            });
+            document.querySelectorAll('.edit-tab-panel').forEach(p => p.classList.remove('active'));
+            // Activate clicked tab + matching panel
+            tabBtn.classList.add('active');
+            tabBtn.setAttribute('aria-selected', 'true');
+            const panel = document.querySelector(`.edit-tab-panel[data-panel="${tabId}"]`);
+            if (panel) panel.classList.add('active');
         });
     });
     // Satisfaction confirmation buttons
@@ -598,13 +600,17 @@ function loadImageAsDataUrl(url) {
 async function validateAndSetClothingImage(url) {
     showToast(t('checking_image'), 'info');
     try {
-        const isValid = await testImageLoadable(url);
-        if (isValid) {
-            state.clothingImage = url;
+        const prepared = typeof window.resolveUsableImageForSidebar === 'function'
+            ? await window.resolveUsableImageForSidebar(url, null)
+            : { ok: await testImageLoadable(url), displayUrl: url };
+
+        if (prepared.ok) {
+            state.clothingImage = prepared.displayUrl || url;
+            state.clothingSourceUrl = null;
             updateUI();
             showToast(t('image_added_success'), 'success');
         } else {
-            showImageErrorModal(url);
+            showImageErrorModal(prepared.displayUrl || url);
         }
     } catch {
         showImageErrorModal(url);
@@ -621,40 +627,118 @@ function testImageLoadable(url) {
     });
 }
 
-function showImageErrorModal(url) {
+function startRegionCaptureSelection(options = {}) {
+    const {
+        showStartToast = true,
+        showFailureToast = true,
+    } = options;
+
+    return new Promise((resolve) => {
+        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+            const tab = tabs?.[0];
+            if (!tab) {
+                resolve({ success: false, reason: 'missing_tab' });
+                return;
+            }
+
+            const url = tab.url || '';
+            if (url.startsWith('chrome://') || url.startsWith('chrome-extension://') || url.startsWith('about:') || url.startsWith('edge://')) {
+                if (showFailureToast) {
+                    showToast('❌ Không thể chụp trên trang hệ thống. Hãy mở trang web bán hàng.', 'error');
+                }
+                resolve({ success: false, reason: 'protected' });
+                return;
+            }
+
+            chrome.scripting.executeScript({
+                target: { tabId: tab.id },
+                files: ['content_scripts/region_capture_mode.js']
+            }).then(() => {
+                if (showStartToast) {
+                    showToast('📷 Kéo chọn vùng ảnh quần áo trên trang web', 'info');
+                }
+                resolve({ success: true });
+            }).catch((err) => {
+                console.warn('[Fitly Sidebar] Failed to inject region capture:', err.message);
+                if (showFailureToast) {
+                    showToast('❌ Không thể chạy trên trang này', 'error');
+                }
+                resolve({ success: false, reason: 'script', error: err });
+            });
+        });
+    });
+}
+
+function showImageErrorModal(url, options = {}) {
     const existing = document.querySelector('.image-error-modal');
     if (existing) existing.remove();
+
+    const {
+        title = 'Không thể tải ảnh này',
+        description = 'Trang web có thể đang chặn việc lấy ảnh trực tiếp. Đây là điều phổ biến với các trang TMĐT.',
+        actions = [
+            {
+                action: 'region',
+                label: '📷 Chọn vùng trên trang',
+                className: 'primary',
+                onClick: () => startRegionCaptureSelection(),
+            },
+            {
+                action: 'retry',
+                label: '🔗 Thử URL khác',
+                className: 'secondary',
+                onClick: () => {
+                    const newUrl = prompt('Dán URL ảnh quần áo:');
+                    if (newUrl?.trim()?.startsWith('http')) validateAndSetClothingImage(newUrl.trim());
+                },
+            },
+            {
+                action: 'close',
+                label: 'Đóng',
+                className: 'tertiary',
+            }
+        ],
+    } = options;
+
     const modal = document.createElement('div');
     modal.className = 'image-error-modal';
     modal.innerHTML = `
         <div class="modal-backdrop"></div>
         <div class="modal-content">
-            <div class="modal-header"><span class="modal-icon">😅</span><h3>Không thể tải ảnh này</h3></div>
-            <p>Trang web có thể đang chặn việc lấy ảnh trực tiếp. Đây là điều phổ biến với các trang TMĐT.</p>
-            <div class="modal-actions">
-                <button class="modal-btn primary" data-action="use-anyway">Vẫn thử dùng URL này</button>
-                <button class="modal-btn secondary" data-action="retry">Thử URL khác</button>
-                <button class="modal-btn tertiary" data-action="close">Đóng</button>
-            </div>
+            <div class="modal-header"><span class="modal-icon">😅</span><h3>${title}</h3></div>
+            <p>${description}</p>
+            <div class="modal-actions">${actions.map((action) => `
+                <button class="modal-btn ${action.className || 'secondary'}" data-action="${action.action}">${action.label}</button>
+            `).join('')}</div>
         </div>`;
     document.body.appendChild(modal);
-    modal.querySelector('[data-action="use-anyway"]').addEventListener('click', () => { modal.remove(); state.clothingImage = url; updateUI(); showToast(t('image_added_warning'), 'warning'); });
-    modal.querySelector('[data-action="retry"]').addEventListener('click', () => { modal.remove(); const newUrl = prompt('Dán URL ảnh quần áo:'); if (newUrl?.trim()?.startsWith('http')) validateAndSetClothingImage(newUrl.trim()); });
-    modal.querySelector('[data-action="close"]').addEventListener('click', () => modal.remove());
+
+    actions.forEach((action) => {
+        modal.querySelector(`[data-action="${action.action}"]`)?.addEventListener('click', () => {
+            modal.remove();
+            action.onClick?.({ url, modal });
+        });
+    });
+
     modal.querySelector('.modal-backdrop').addEventListener('click', () => modal.remove());
 }
 
 function startImageSelection() {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        if (!tabs[0]) return;
-        const url = tabs[0].url || '';
-        if (url.startsWith('chrome://') || url.startsWith('chrome-extension://') || url.startsWith('about:') || url.startsWith('edge://')) {
-            showCannotSelectModal('protected');
+        const tab = tabs[0];
+        if (!tab) return;
+
+        if (typeof window.startFitlyPageImagePicker !== 'function') {
+            console.warn('[Fitly] Sidebar page_image_picker helper is not available');
+            showCannotSelectModal('script');
             return;
         }
-        chrome.tabs.sendMessage(tabs[0].id, { type: 'START_IMAGE_SELECTION' })
-            .then(() => showToast(t('click_clothing_hint')))
-            .catch(() => showCannotSelectModal('script'));
+
+        window.startFitlyPageImagePicker(tab, {
+            showToast,
+            showCannotSelectModal,
+            translate: t,
+        });
     });
 }
 
@@ -746,16 +830,30 @@ function hideGlobalTooltip() {
 }
 
 async function loadCachedFallback(imgElement, cachedKey) {
-    if (!cachedKey || !window.imageCache) return;
+    if (!cachedKey) return;
     try {
-        const cached = await window.imageCache.getCachedImage(cachedKey);
-        if (cached) {
-            imgElement.src = cached;
-        } else {
-            imgElement.style.display = 'none';
-            const parent = imgElement.closest('.clothing-history-item');
-            if (parent) { parent.title = 'Ảnh không khả dụng'; parent.style.opacity = '0.5'; }
+        if (window.imageCache) {
+            const cached = await window.imageCache.getCachedImage(cachedKey);
+            if (cached) {
+                imgElement.src = cached;
+                return;
+            }
         }
+        
+        try {
+            const storage = await chrome.storage.local.get('clothing_thumbnails');
+            const thumbnails = storage.clothing_thumbnails || {};
+            if (thumbnails[cachedKey]) {
+                imgElement.src = thumbnails[cachedKey];
+                return;
+            }
+        } catch (e) {
+            console.warn('[Fitly] Failed to read thumbnails from storage:', e);
+        }
+
+        imgElement.style.display = 'none';
+        const parent = imgElement.closest('.clothing-history-item') || imgElement.closest('.quick-carousel-item');
+        if (parent) { parent.title = 'Ảnh không khả dụng'; parent.style.opacity = '0.5'; }
     } catch (error) {
         console.warn('[Fitly] Cache fallback failed:', error.message);
     }
@@ -822,6 +920,7 @@ window.handlePasteUrl = handlePasteUrl;
 window.validateAndSetClothingImage = validateAndSetClothingImage;
 window.testImageLoadable = testImageLoadable;
 window.showImageErrorModal = showImageErrorModal;
+window.startRegionCaptureSelection = startRegionCaptureSelection;
 window.startImageSelection = startImageSelection;
 window.showCannotSelectModal = showCannotSelectModal;
 window.initCategoryTabs = initCategoryTabs;

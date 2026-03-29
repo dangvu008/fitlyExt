@@ -228,6 +228,9 @@ function updateUI() {
             elements.modelPlaceholder.classList.add('hidden');
             elements.modelImageContainer.classList.add('has-image');
             renderMainImageActions();
+            if (typeof window.syncModelImagePanState === 'function') {
+                window.syncModelImagePanState();
+            }
             console.log('[UpdateUI] ✅ Model image rendered. src length =', state.modelImage.length);
             // Error handler cho ảnh model — re-attach khi src thay đổi
             if (!elements.modelImage.dataset.errorBound) {
@@ -241,6 +244,9 @@ function updateUI() {
             elements.modelImage.classList.add('hidden');
             elements.modelPlaceholder.classList.remove('hidden');
             elements.modelImageContainer.classList.remove('has-image');
+            if (typeof window.syncModelImagePanState === 'function') {
+                window.syncModelImagePanState();
+            }
             removeMainImageActions();
             console.log('[UpdateUI] ℹ️ No model image - showing placeholder');
         }
@@ -261,6 +267,21 @@ function updateUI() {
     // Clothing image (legacy)
     if (elements.clothingImage && elements.clothingPlaceholder && elements.clothingImageContainer) {
         const clearBtn = document.getElementById('clear-clothing-selection-btn');
+        const addToWardrobeBtn = document.getElementById('add-clothing-to-wardrobe-btn');
+
+        // Continue styling mode: ẩn vùng upload clothing, chỉ hiện outfit slots grid
+        // Reset khi user chọn item mới (clothingImage có giá trị)
+        if (state.continueStylingMode) {
+            if (state.clothingImage) {
+                // User đã chọn item → thoát continue styling mode, hiện lại container
+                state.continueStylingMode = false;
+                elements.clothingImageContainer.classList.remove('hidden');
+            } else {
+                // Vẫn đang ở mode phối tiếp → ẩn container
+                elements.clothingImageContainer.classList.add('hidden');
+            }
+        }
+
         if (state.clothingImage) {
             // Use cached CORS-proxied data URL if available
             const primaryItem = state.selectedItems.find(i => i.imageUrl === state.clothingImage);
@@ -283,6 +304,24 @@ function updateUI() {
             elements.clothingImage.classList.remove('hidden');
             elements.clothingPlaceholder.classList.add('hidden');
             if (clearBtn) clearBtn.classList.remove('hidden');
+            // Check if this item is already in wardrobe → hide add button / show saved state
+            const isInWardrobe = (state.recentClothing || []).some(item => {
+                if (!item.imageUrl || !state.clothingImage) return false;
+                // Match by exact URL or normalized URL (strip query params)
+                if (item.imageUrl === state.clothingImage) return true;
+                try {
+                    const a = new URL(item.imageUrl);
+                    const b = new URL(state.clothingImage);
+                    return (a.origin + a.pathname) === (b.origin + b.pathname);
+                } catch { return false; }
+            });
+            if (addToWardrobeBtn) {
+                if (isInWardrobe) {
+                    addToWardrobeBtn.classList.add('hidden');
+                } else {
+                    addToWardrobeBtn.classList.remove('hidden');
+                }
+            }
             // Error handler cho ảnh clothing — re-attach mỗi khi src thay đổi
             if (!elements.clothingImage.dataset.errorBound) {
                 elements.clothingImage.dataset.errorBound = 'true';
@@ -305,6 +344,7 @@ function updateUI() {
             elements.clothingImage.classList.add('hidden');
             elements.clothingPlaceholder.classList.remove('hidden');
             if (clearBtn) clearBtn.classList.add('hidden');
+            if (addToWardrobeBtn) addToWardrobeBtn.classList.add('hidden');
         }
     }
 
@@ -759,17 +799,37 @@ async function loadResults() {
 async function checkPendingClothingImage() {
     try {
         // Đọc TRỰC TIẾP từ session storage — bypass sessionReady gate
-        const data = await chrome.storage.session.get(['pending_clothing_image', 'pending_source_url', 'pending_original_url']);
+        const data = await chrome.storage.session.get(['pending_clothing_image', 'pending_source_url', 'pending_original_url', 'pending_detected_category']);
         
         if (data.pending_clothing_image) {
-            const imageUrl = data.pending_clothing_image;
             const sourceUrl = data.pending_source_url || null;
-            const originalUrl = data.pending_original_url || imageUrl;
+            const imageUrl = typeof window.normalizeImageUrlForSidebar === 'function'
+                ? window.normalizeImageUrlForSidebar(data.pending_clothing_image, sourceUrl)
+                : data.pending_clothing_image;
+            const originalUrlRaw = data.pending_original_url || data.pending_clothing_image;
+            const originalUrl = typeof window.normalizeImageUrlForSidebar === 'function'
+                ? window.normalizeImageUrlForSidebar(originalUrlRaw, sourceUrl)
+                : originalUrlRaw;
+            const detectedCategory = data.pending_detected_category || null;
             
             console.log('[Fitly] ✅ Found pending clothing image (direct session read):', imageUrl.substring(0, 80));
+            if (detectedCategory) {
+                console.log('[Fitly] ✅ Pending image has detected category:', detectedCategory);
+            }
 
             // Xóa pending data ngay lập tức — tránh reuse khi retry tiếp theo fire
-            await chrome.storage.session.remove(['pending_clothing_image', 'pending_source_url', 'pending_original_url']).catch(() => {});
+            await chrome.storage.session.remove(['pending_clothing_image', 'pending_source_url', 'pending_original_url', 'pending_detected_category']).catch(() => {});
+
+            if (typeof window.consumeUploadModalWebImage === 'function') {
+                const claimedByUploadModal = await window.consumeUploadModalWebImage({
+                    imageUrl,
+                    originalUrl,
+                    sourceUrl,
+                });
+                if (claimedByUploadModal) {
+                    return;
+                }
+            }
 
             // DEDUP GUARD: Tránh double-add khi CAPTURE_IMAGE đã xử lý cùng URL trước đó
             const alreadySelected = state.selectedItems.some(i =>
@@ -790,32 +850,25 @@ async function checkPendingClothingImage() {
                 return;
             }
 
-            // Proactive CORS proxy: Ảnh từ trang web external thường bị CORS block trong
-            // sidebar context. Proxy qua service worker trước khi add vào selectedItems
-            // để đảm bảo ảnh hiển thị ngay lập tức.
-            let displayUrl = imageUrl;
-            if (imageUrl.startsWith('http') && window.fetchImageViaBackground) {
-                try {
-                    const dataUrl = await fetchImageViaBackground(imageUrl, sourceUrl);
-                    if (dataUrl) {
-                        displayUrl = dataUrl;
-                        console.log('[Fitly] ✅ CORS proxied clothing image successfully');
-                    } else {
-                        console.warn('[Fitly] ⚠️ CORS proxy returned null, using original URL');
-                    }
-                } catch (proxyErr) {
-                    console.warn('[Fitly] ⚠️ CORS proxy failed:', proxyErr.message);
-                }
+            if (typeof window.handleIncomingCapturedClothingImage === 'function') {
+                await window.handleIncomingCapturedClothingImage({
+                    imageUrl,
+                    originalUrl,
+                    sourceUrl,
+                    saveToHistory: false,
+                    trackRecentCapture: false,
+                    detectedCategory,
+                });
+                return;
             }
 
             toggleClothingSelection({
                 id: `capture-${Date.now()}`,
-                imageUrl: displayUrl,
+                imageUrl,
                 name: getCategoryLabel(state.selectedCategory) || t('captured_item'),
                 category: state.selectedCategory,
                 sourceUrl: sourceUrl,
                 originalUrl: originalUrl,
-                // Lưu URL gốc (trước proxy) để tryon backend dùng
                 _originalUrl: originalUrl
             });
         } else {
@@ -829,20 +882,38 @@ async function checkPendingClothingImage() {
         try {
             const result = await chrome.runtime.sendMessage({ type: 'GET_PENDING_IMAGE' });
             if (result?.imageUrl) {
-                console.log('[Fitly] 🔄 Fallback GET_PENDING_IMAGE succeeded:', result.imageUrl.substring(0, 60));
-                const originalUrl = result.originalUrl || result.imageUrl;
+                const sourceUrl = result.sourceUrl || null;
+                const imageUrl = typeof window.normalizeImageUrlForSidebar === 'function'
+                    ? window.normalizeImageUrlForSidebar(result.imageUrl, sourceUrl)
+                    : result.imageUrl;
+                console.log('[Fitly] 🔄 Fallback GET_PENDING_IMAGE succeeded:', imageUrl.substring(0, 60));
+                const originalUrlRaw = result.originalUrl || result.imageUrl;
+                const originalUrl = typeof window.normalizeImageUrlForSidebar === 'function'
+                    ? window.normalizeImageUrlForSidebar(originalUrlRaw, sourceUrl)
+                    : originalUrlRaw;
                 const alreadySelected = state.selectedItems.some(i =>
-                    i.imageUrl === result.imageUrl
+                    i.imageUrl === imageUrl
                     || i.imageUrl === originalUrl
                     || i._originalUrl === originalUrl
                 );
                 if (!alreadySelected) {
+                    if (typeof window.handleIncomingCapturedClothingImage === 'function') {
+                        await window.handleIncomingCapturedClothingImage({
+                            imageUrl,
+                            originalUrl,
+                            sourceUrl,
+                            saveToHistory: false,
+                            trackRecentCapture: false,
+                        });
+                        return;
+                    }
+
                     toggleClothingSelection({
                         id: `capture-${Date.now()}`,
-                        imageUrl: result.imageUrl,
+                        imageUrl: imageUrl,
                         name: getCategoryLabel(state.selectedCategory) || t('captured_item'),
                         category: state.selectedCategory,
-                        sourceUrl: result.sourceUrl || null,
+                        sourceUrl: sourceUrl,
                         originalUrl: originalUrl,
                         _originalUrl: originalUrl
                     });

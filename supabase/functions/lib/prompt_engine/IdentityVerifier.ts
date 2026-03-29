@@ -26,12 +26,19 @@ If B looks like a different person (for example copied from clothing/model refer
 Check strictly:
 1) Face identity (eyes, nose, lips, jawline, facial proportions)
 2) Skin tone consistency (face/neck/arms/hands)
-3) Head-neck-shoulder geometry and natural seam alignment
-4) Head-to-body ratio: head size relative to shoulders/torso must stay the same
-5) Body proportions: shoulder width, torso length, arm length, hand size, leg length, waist position
-6) Pose, camera angle, framing
-7) Background structure and perspective
-8) If IMAGE A has a hardhat, helmet, hat, glasses, or safety gear, IMAGE B must preserve it naturally
+3) Age consistency: same age group / developmental stage must stay the same
+4) If the original person is a child, IMAGE B must remain the same child and must NOT look older, taller, or more mature
+5) Head-neck-shoulder geometry and natural seam alignment
+6) Head-to-body ratio: head size relative to shoulders/torso must stay the same
+7) Body proportions: shoulder width, torso length, arm length, hand size, leg length, waist position
+8) Torso silhouette: chest / bust / pectoral size, projection, contour, spacing, underbust line, ribcage width, waist curve, hip width
+9) If IMAGE B borrows the clothing/model reference person's torso silhouette or changes feminine/masculine torso cues => MISMATCH
+10) If IMAGE B makes the same person look more athletic, more muscular, leaner, broader-chested, more toned, or more standardized than IMAGE A => MISMATCH
+11) If loose/baggy clothing hides the torso, compare shoulder line, clavicle zone, ribcage width, upper-arm spacing, and where fabric tension starts
+12) Do NOT assume a fitter torso in IMAGE B just because the styling looks cleaner or more fashionable
+13) Pose, camera angle, framing
+14) Background structure and perspective
+15) If IMAGE A has a hardhat, helmet, hat, glasses, or safety gear, IMAGE B must preserve it naturally
 
 If ANY check fails or is uncertain => MISMATCH.
 Answer EXACTLY one word:

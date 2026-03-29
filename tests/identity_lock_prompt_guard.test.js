@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import {
   buildIdentityRefinementContentParts,
   buildIdentityVerificationContentParts,
+  parseIdentityLockVerdict,
 } from '../supabase/functions/lib/identity_lock_guard.ts'
 
 describe('identity lock prompt guard', () => {
@@ -15,7 +16,13 @@ describe('identity lock prompt guard', () => {
     })
 
     expect(parts[0].text).toContain('HEAD-TO-BODY PROPORTION LOCK')
+    expect(parts[0].text).toContain('AGE / DEVELOPMENT LOCK')
+    expect(parts[0].text).toContain('if IMAGE A is a child, IMAGE B must remain the same child')
+    expect(parts[0].text).toContain('TORSO SILHOUETTE LOCK')
+    expect(parts[0].text).toContain('chest / bust / pectoral size')
     expect(parts[0].text).toContain('shoulder width and torso width')
+    expect(parts[0].text).toContain('more athletic, more muscular, leaner')
+    expect(parts[0].text).toContain('compare shoulder line, clavicle zone, ribcage width')
     expect(parts[0].text).toContain('hardhat, helmet, hat, glasses, or safety gear')
   })
 
@@ -28,8 +35,21 @@ describe('identity lock prompt guard', () => {
     })
 
     expect(parts[0].text).toContain('NON-NEGOTIABLE BODY GEOMETRY LOCK')
+    expect(parts[0].text).toContain('If INPUT B is a child, the output must remain the same child')
+    expect(parts[0].text).toContain('Age-specific facial maturity and child/adult proportions MUST remain identical')
+    expect(parts[0].text).toContain('Chest / bust / pectoral size')
+    expect(parts[0].text).toContain('Do NOT feminize or masculinize the torso')
     expect(parts[0].text).toContain('Do NOT slim the body, enlarge the head')
+    expect(parts[0].text).toContain('Do NOT make the torso look fitter, more athletic')
+    expect(parts[0].text).toContain('preserve the same hidden torso volume')
+    expect(parts[0].text).toContain('Do NOT age-up, age-down, mature, infantilize')
     expect(parts[0].text).toContain('hardhat, helmet, hat, glasses, or safety gear')
+  })
+
+  it('openrouter identity parser only accepts exact MATCH', () => {
+    expect(parseIdentityLockVerdict('MATCH')).toEqual({ match: true, verdict: 'MATCH' })
+    expect(parseIdentityLockVerdict('Answer: MATCH')).toEqual({ match: false, verdict: 'ANSWERMATCH' })
+    expect(parseIdentityLockVerdict('')).toEqual({ match: false, verdict: 'UNCERTAIN_VERDICT' })
   })
 
   it('replicate fallback prompts carry the same geometry checks', () => {
@@ -43,8 +63,18 @@ describe('identity lock prompt guard', () => {
     )
 
     expect(verifierSrc).toContain('Head-to-body ratio')
+    expect(verifierSrc).toContain('Torso silhouette')
+    expect(verifierSrc).toContain('Age consistency')
+    expect(verifierSrc).toContain('If the original person is a child')
+    expect(verifierSrc).toContain('chest / bust / pectoral size')
+    expect(verifierSrc).toContain('more athletic, more muscular, leaner')
     expect(verifierSrc).toContain('hardhat, helmet, hat, glasses, or safety gear')
     expect(refinerSrc).toContain('NON-NEGOTIABLE BODY GEOMETRY LOCK')
+    expect(refinerSrc).toContain('same age group / developmental stage')
+    expect(refinerSrc).toContain('Chest / bust / pectoral size')
+    expect(refinerSrc).toContain('Do NOT feminize or masculinize the torso')
     expect(refinerSrc).toContain('Do NOT slim the body, enlarge the head')
+    expect(refinerSrc).toContain('preserve the same hidden torso volume')
+    expect(verifierSrc).toContain("verdict === 'MATCH'")
   })
 })

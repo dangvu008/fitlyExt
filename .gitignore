@@ -17,3 +17,15 @@ supabase/.temp/
 *.swp
 *.swo
 *~
+
+# Local tooling / scratch repos
+.playwright-cli/
+taste-skill-tmp/
+control-server/
+scripts/antigravity/
+docs/antigravity-*.md
+tests/antigravity_control_server.test.js
+tmp-ref-repo/
+.tmp-ref/
+ref_remix/
+fitly-source/

@@ -74,6 +74,7 @@
         images.forEach(img => {
             if (isValidClothingImage(img)) {
                 img.classList.add('vt-selectable');
+                img.addEventListener('pointerdown', handleImagePointerDown, true);
                 img.addEventListener('click', handleImageClick, true);
                 img.addEventListener('mouseenter', handleImageHover);
                 img.addEventListener('mouseleave', handleImageLeave);
@@ -523,9 +524,20 @@
         });
     }
 
-    async function handleImageClick(event) {
+    function suppressSelectionEvent(event) {
         event.preventDefault();
         event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') {
+            event.stopImmediatePropagation();
+        }
+    }
+
+    function handleImagePointerDown(event) {
+        suppressSelectionEvent(event);
+    }
+
+    async function handleImageClick(event) {
+        suppressSelectionEvent(event);
 
         const element = event.currentTarget;
         const imageUrl = getImageUrl(element);
@@ -569,6 +581,7 @@
 
         selectedImages.forEach(img => {
             img.classList.remove('vt-selectable');
+            img.removeEventListener('pointerdown', handleImagePointerDown, true);
             img.removeEventListener('click', handleImageClick, true);
             img.removeEventListener('mouseenter', handleImageHover);
             img.removeEventListener('mouseleave', handleImageLeave);
@@ -611,6 +624,7 @@
                 mutation.addedNodes.forEach((node) => {
                     if (node.nodeName === 'IMG' && isValidClothingImage(node)) {
                         node.classList.add('vt-selectable');
+                        node.addEventListener('pointerdown', handleImagePointerDown, true);
                         node.addEventListener('click', handleImageClick, true);
                         node.addEventListener('mouseenter', handleImageHover);
                         node.addEventListener('mouseleave', handleImageLeave);

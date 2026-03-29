@@ -1,5 +1,9 @@
 import re
-with open('/Users/adm/Desktop/project/fitly-fn/virtual-tryon/apps/extension/sidebar/sidebar.css', 'r') as f:
+from pathlib import Path
+
+CSS_PATH = Path(__file__).resolve().parent / 'sidebar.css'
+
+with CSS_PATH.open('r', encoding='utf-8') as f:
     content = f.read()
 
 content_no_comments = re.sub(r'/\*.*?\*/', '', content, flags=re.DOTALL)

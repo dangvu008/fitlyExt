@@ -6,7 +6,7 @@
     "scripts": {
         "dev": "echo 'Load extension từ thư mục này trong Chrome'",
         "build": "npm run build:vendor",
-        "build:vendor": "npx --yes esbuild /Users/adm/Desktop/project/fitly-fn/virtual-tryon/node_modules/@supabase/supabase-js/dist/index.mjs --bundle --minify --format=esm --outfile=lib/supabase.min.js",
+        "build:vendor": "npx --yes esbuild ../../node_modules/@supabase/supabase-js/dist/index.mjs --bundle --minify --format=esm --outfile=lib/supabase.min.js",
         "test": "vitest --run",
         "test:watch": "vitest",
         "test:tryon": "node tests/tryon_runner.mjs",

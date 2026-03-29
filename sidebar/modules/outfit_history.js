@@ -224,35 +224,26 @@ async function renderCreatedOutfitsList() {
                     setTimeout(() => hideOutfit(String(outfit.id)), 300);
                 });
 
-                actionsEl.appendChild(remixBtn);
+                if (outfit.clothing_image_url) {
+                    actionsEl.appendChild(remixBtn);
+                }
                 actionsEl.appendChild(hideBtn);
 
-                // Click card to view inline + restore state cho Regenerate
+                // Click card → open outfit detail studio
                 card.addEventListener('click', () => {
-                    // STEP 1: Đảm bảo outfit có trong state.results để Regenerate có data
-                    const existingResult = state.results.find(r => r.id === outfit.id);
-                    if (!existingResult) {
-                        state.results.unshift({
+                    if (window.openOutfitDetail) {
+                        openOutfitDetail({
                             id: outfit.id,
-                            name: outfit.name,
                             imageUrl: outfit.result_image_url,
+                            name: outfit.name,
                             clothingUrl: outfit.clothing_image_url || null,
                             modelUrl: outfit.model_image_url || null,
-                            sourceUrl: null,
-                            timestamp: outfit.created_at ? new Date(outfit.created_at).getTime() : Date.now()
+                            created_at: outfit.created_at || null
                         });
+                    } else {
+                        // Fallback: open image in popup if detail module not loaded
+                        if (window.openImagePopup) openImagePopup(outfit.result_image_url);
                     }
-
-                    // STEP 2: Set state để Regenerate có thể lấy data
-                    state.currentResultId = outfit.id;
-
-                    showResultInline({
-                        imageUrl: outfit.result_image_url,
-                        id: outfit.id,
-                        name: outfit.name,
-                        modelUrl: outfit.model_image_url || null,
-                        clothingUrl: outfit.clothing_image_url || null
-                    });
                 });
 
                 card.appendChild(img);

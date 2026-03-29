@@ -495,6 +495,8 @@
 
         const COMPACT_THRESHOLD = 250;
         const MIN_IMAGE_SIZE = 120;
+        const COMPACT_TRIGGER_HIDE_DELAY_MS = 900;
+        const COMPACT_DROPDOWN_HIDE_DELAY_MS = 420;
 
         // FIX #4: Track base URLs to deduplicate images (same photo at different sizes)
         const processedBaseUrls = new Set();
@@ -718,7 +720,7 @@
                     }
                     dropdown.classList.remove('open');
                     closeDropdownTimer = null;
-                }, 320);
+                }, COMPACT_DROPDOWN_HIDE_DELAY_MS);
             }
 
             function keepCompactMenuAlive() {
@@ -850,6 +852,112 @@
             return !!node?.closest?.('[data-fitly-shadow-host]');
         }
 
+        const PRODUCT_CARD_CONTEXT_SELECTOR = [
+            '.product-block',
+            '.image-cont',
+            '.product-grid',
+            '.collection-listing',
+            '[class*="product-card"]',
+            '[class*="product-item"]'
+        ].join(', ');
+
+        const PRODUCT_CARD_LINK_WRAPPER_SELECTOR = [
+            'a[href]',
+            '[role="link"]',
+            '[data-product-link]'
+        ].join(', ');
+
+        const BLOCKED_OVERLAY_SURFACE_SELECTOR = [
+            '.modal',
+            'dialog',
+            '[role="dialog"]',
+            '.gallery-viewer-modal',
+            '.quickbuy-container',
+            '[class*="lightbox"]',
+            '[class*="drawer"]'
+        ].join(', ');
+
+        function isDisplayHiddenElement(element) {
+            if (!element || element.nodeType !== Node.ELEMENT_NODE) return true;
+            if (element.hidden || element.hasAttribute?.('hidden')) return true;
+            if (element.inert || element.hasAttribute?.('inert')) return true;
+
+            try {
+                const style = window.getComputedStyle(element);
+                return style.display === 'none' || style.visibility === 'hidden';
+            } catch (_) {
+                return true;
+            }
+        }
+
+        function isCollapsedQuickbuyContainer(element) {
+            if (!element?.classList?.contains('quickbuy-container')) return false;
+
+            const rect = element.getBoundingClientRect?.();
+            if (!rect) return false;
+            return rect.width < 4 || rect.height < 4;
+        }
+
+        function shouldIgnoreAriaHiddenAncestor(ancestor) {
+            if (!ancestor || ancestor.nodeType !== Node.ELEMENT_NODE) return false;
+            if (ancestor.getAttribute?.('aria-hidden') !== 'true') return false;
+            if (!ancestor.matches?.(PRODUCT_CARD_LINK_WRAPPER_SELECTOR)) return false;
+            if (!ancestor.closest?.(PRODUCT_CARD_CONTEXT_SELECTOR)) return false;
+            if (ancestor.matches?.(BLOCKED_OVERLAY_SURFACE_SELECTOR)) return false;
+            if (isDisplayHiddenElement(ancestor)) return false;
+
+            return true;
+        }
+
+        function hasBlockingHiddenAncestor(element) {
+            let current = element;
+            let depth = 0;
+
+            while (current && current !== document.documentElement && depth < 20) {
+                if (current.nodeType !== Node.ELEMENT_NODE) {
+                    current = current.parentElement;
+                    depth += 1;
+                    continue;
+                }
+
+                if (isCollapsedQuickbuyContainer(current)) {
+                    return true;
+                }
+
+                if (current.hidden || current.hasAttribute?.('hidden')) return true;
+                if (current.inert || current.hasAttribute?.('inert')) return true;
+
+                try {
+                    const style = window.getComputedStyle(current);
+                    if (style.display === 'none' || style.visibility === 'hidden') {
+                        return true;
+                    }
+                } catch (_) {
+                    return true;
+                }
+
+                if (current.getAttribute?.('aria-hidden') === 'true' && !shouldIgnoreAriaHiddenAncestor(current)) {
+                    return true;
+                }
+
+                current = current.parentElement;
+                depth += 1;
+            }
+
+            return false;
+        }
+
+        function isInsideBlockedOverlaySurface(element) {
+            const surface = element?.closest?.(BLOCKED_OVERLAY_SURFACE_SELECTOR);
+            if (!surface) return false;
+
+            if (isCollapsedQuickbuyContainer(surface)) {
+                return true;
+            }
+
+            return hasBlockingHiddenAncestor(surface);
+        }
+
         function isVisuallyAvailableElement(element) {
             if (!element?.isConnected) return false;
 
@@ -864,7 +972,7 @@
                 return false;
             }
 
-            if (element.closest?.('[hidden], [inert], [aria-hidden="true"]')) {
+            if (hasBlockingHiddenAncestor(element)) {
                 return false;
             }
 
@@ -872,9 +980,25 @@
         }
 
         function getClosestCarouselSlide(element) {
-            return element?.closest?.(
-                '.slider__item[data-media-id], .slider__item[role="group"], .swiper-slide, .splide__slide, [data-media-id][role="group"]'
-            ) || null;
+            return element?.closest?.([
+                // Shopify Dawn / generic
+                '.slider__item[data-media-id]', '.slider__item[role="group"]', '[data-media-id][role="group"]',
+                // Swiper.js
+                '.swiper-slide',
+                // Splide.js
+                '.splide__slide',
+                // Flickity
+                '.flickity-slider > .carousel-cell', '.carousel-cell', '.flickity-slider > *',
+                // Slick
+                '.slick-slide',
+                // Embla Carousel
+                '.embla__slide',
+                // Glide.js
+                '.glide__slide',
+                // Generic patterns
+                '[data-slide]', '[data-slide-index]', '[data-swiper-slide-index]',
+                '[role="group"][aria-roledescription="slide"]',
+            ].join(', ')) || null;
         }
 
         function isActiveCarouselSlide(slide) {
@@ -885,8 +1009,13 @@
                 classList?.contains('is-active') ||
                 classList?.contains('is-selected') ||
                 classList?.contains('is-current') ||
+                classList?.contains('is-initial-select') || // Flickity
                 classList?.contains('swiper-slide-active') ||
-                classList?.contains('splide__slide--active')
+                classList?.contains('splide__slide--active') ||
+                classList?.contains('slick-active') ||      // Slick
+                classList?.contains('slick-current') ||     // Slick
+                classList?.contains('glide__slide--active') || // Glide
+                classList?.contains('embla__slide--active')    // Embla (custom)
             ) {
                 return true;
             }
@@ -894,6 +1023,7 @@
             if (slide.getAttribute?.('aria-current') === 'true') return true;
             if (slide.getAttribute?.('aria-hidden') === 'false') return true;
             if (slide.getAttribute?.('data-active') === 'true') return true;
+            if (slide.getAttribute?.('data-slick-index') !== null && classList?.contains('slick-active')) return true;
 
             return false;
         }
@@ -908,7 +1038,9 @@
             if (!slide) return false;
 
             const mediaContext = slide.closest?.(
-                'media-gallery, .media-gallery, .main-image, carousel-slider, .product-gallery, .product-media-wrapper'
+                'media-gallery, .media-gallery, .main-image, carousel-slider, .product-gallery, .product-media-wrapper, ' +
+                '.flickity-enabled, .slick-slider, .slick-list, .swiper-container, .swiper, .splide, .embla, .glide, ' +
+                '[class*="carousel"], [class*="slider"], [class*="gallery"]'
             );
             if (!mediaContext) return false;
 
@@ -921,13 +1053,16 @@
             if (node.hasAttribute?.('data-fitly-shadow-host')) return false;
 
             if (node.matches?.(
-                '.slider__item, .product-media-wrapper, .product-media, media-gallery, .media-gallery, carousel-slider, .main-image'
+                '.slider__item, .product-media-wrapper, .product-media, media-gallery, .media-gallery, carousel-slider, .main-image, ' +
+                '.flickity-slider, .slick-track, .slick-list, .swiper-wrapper, .splide__track, .embla__container, .glide__track'
             )) {
                 return true;
             }
 
             return !!node.closest?.(
-                'media-gallery, .media-gallery, carousel-slider, .main-image, .slider__item[data-media-id], .product-media-wrapper[data-media-id]'
+                'media-gallery, .media-gallery, carousel-slider, .main-image, .slider__item[data-media-id], .product-media-wrapper[data-media-id], ' +
+                '.flickity-enabled, .slick-slider, .swiper-container, .swiper, .splide, .embla, .glide, ' +
+                '[class*="carousel"], [class*="product-gallery"]'
             );
         }
 
@@ -1332,6 +1467,68 @@
             return false;
         }
 
+        /**
+         * FIX #9: Detect hover-swap stacked images pattern.
+         * Many fashion sites stack 2 <img> elements (front/back) and swap on hover.
+         * When hovering, the secondary image covers the primary's Fitly buttons.
+         * Solution: detect this pattern and attach button to the CONTAINER instead.
+         *
+         * Pattern signature:
+         * - Parent container with 2+ <img> children
+         * - Images have similar rendered dimensions
+         * - Images have DIFFERENT src URLs
+         * - Parent has position: relative
+         * - Images are stacked (position: absolute, or both occupy same space)
+         *
+         * @param {HTMLElement} img - The image element to check
+         * @returns {HTMLElement|null} The container element, or null if not hover-swap
+         */
+        function detectHoverSwapContainer(img) {
+            const parent = img.parentElement;
+            if (!parent) return null;
+
+            // Get all direct img children (avoid :scope for max compatibility)
+            const siblingImgs = Array.from(parent.children).filter(c => c.tagName === 'IMG');
+            if (siblingImgs.length < 2) return null;
+
+            // Check: images must have different URLs and similar dimensions
+            const imgRect = img.getBoundingClientRect();
+            let hasStackedSibling = false;
+
+            for (const sibling of siblingImgs) {
+                if (sibling === img) continue;
+
+                const sibRect = sibling.getBoundingClientRect();
+                // Same approximate position and size → stacked
+                const sameArea = (
+                    Math.abs(sibRect.width - imgRect.width) < 40 &&
+                    Math.abs(sibRect.height - imgRect.height) < 40 &&
+                    Math.abs(sibRect.left - imgRect.left) < 40 &&
+                    Math.abs(sibRect.top - imgRect.top) < 40
+                );
+
+                if (sameArea) {
+                    const sibUrl = getImageUrl(sibling);
+                    const imgUrl = getImageUrl(img);
+                    // Different URLs = hover swap (not duplicate)
+                    if (sibUrl && imgUrl && sibUrl !== imgUrl) {
+                        hasStackedSibling = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!hasStackedSibling) return null;
+
+            // Confirmed hover-swap pattern: mark all sibling imgs to prevent
+            // individual processing, return container
+            for (const sibling of siblingImgs) {
+                sibling.dataset.fitlyAttached = '1';
+            }
+
+            return parent;
+        }
+
         function attachHoverButton(el) {
             if (el.dataset.fitlyAttached) return;
             el.dataset.fitlyAttached = '1';
@@ -1382,16 +1579,27 @@
             }
 
             // FIX #4: Skip images in hidden modals/lightboxes
-            if (el.closest('[aria-hidden="true"], .modal, [style*="display: none"], [style*="display:none"]')) {
+            if (hasBlockingHiddenAncestor(el) || isInsideBlockedOverlaySurface(el)) {
                 return;
             }
 
             // FIX #4: Deduplicate by base URL (same image at different sizes)
-            const baseUrl = getBaseImageUrl(imageUrl);
-            if (processedBaseUrls.has(baseUrl)) {
-                return;
+            // FIX #9: For hover-swap containers, use a container key instead of individual URLs
+            const hoverSwapContainer = detectHoverSwapContainer(el);
+            if (hoverSwapContainer) {
+                // Use a container-based dedup key instead of image URL
+                const containerKey = '__hoverswap__' + (hoverSwapContainer.className || '') + '_' + hoverSwapContainer.childElementCount;
+                if (processedBaseUrls.has(containerKey)) {
+                    return;
+                }
+                processedBaseUrls.add(containerKey);
+            } else {
+                const baseUrl = getBaseImageUrl(imageUrl);
+                if (processedBaseUrls.has(baseUrl)) {
+                    return;
+                }
+                processedBaseUrls.add(baseUrl);
             }
-            processedBaseUrls.add(baseUrl);
 
             // FIX #4: Shopify-specific — skip if URL width param < 300 (thumbnail)
             const widthMatch = imageUrl.match(/width=(\d+)/);
@@ -1401,21 +1609,29 @@
 
             // STEP 1: Find best anchor element for button placement
             // FIX #2: Smarter container finding — climb DOM to escape overflow:hidden
+            // FIX #9: Use hover-swap container as anchor if detected
             let anchor = el;
 
-            const parent = el.parentElement;
-            if (parent) {
-                if (parent.tagName === 'A' || parent.tagName === 'PICTURE' || parent.tagName === 'FIGURE') {
-                    anchor = parent;
-                    if (anchor.dataset.fitlyAttached) return;
-                    anchor.dataset.fitlyAttached = '1';
-                } else {
-                    // FIX #2: Find safe container by climbing DOM tree
-                    let safeContainer = findSafeContainer(el);
-                    if (safeContainer && safeContainer !== el) {
-                        anchor = safeContainer;
+            if (hoverSwapContainer) {
+                // Hover-swap pattern detected: anchor to the container
+                anchor = hoverSwapContainer;
+                if (anchor.dataset.fitlyAttached && anchor.querySelector('[data-fitly-shadow-host]')) return;
+                anchor.dataset.fitlyAttached = '1';
+            } else {
+                const parent = el.parentElement;
+                if (parent) {
+                    if (parent.tagName === 'A' || parent.tagName === 'PICTURE' || parent.tagName === 'FIGURE') {
+                        anchor = parent;
                         if (anchor.dataset.fitlyAttached) return;
                         anchor.dataset.fitlyAttached = '1';
+                    } else {
+                        // FIX #2: Find safe container by climbing DOM tree
+                        let safeContainer = findSafeContainer(el);
+                        if (safeContainer && safeContainer !== el) {
+                            anchor = safeContainer;
+                            if (anchor.dataset.fitlyAttached) return;
+                            anchor.dataset.fitlyAttached = '1';
+                        }
                     }
                 }
             }
@@ -1472,13 +1688,14 @@
                         trigger.classList.remove('visible');
                         wrapper.classList.remove('interactive');
                         hideTriggerTimer = null;
-                    }, 320);
+                    }, COMPACT_TRIGGER_HIDE_DELAY_MS);
                 }
 
                 anchor.addEventListener('mouseenter', showTrigger);
                 anchor.addEventListener('mouseleave', () => {
                     scheduleHideTrigger();
                 });
+                wrapper.addEventListener('mouseleave', scheduleHideTrigger);
             } else {
                 // FULL MODE — Shadow DOM with 2 buttons
                 const { host, container } = createFullButtonShadow(imageUrl, window.location.href, el, anchor);
@@ -1615,7 +1832,8 @@
                     if (mutation.type === 'attributes') {
                         if (mutation.target.tagName === 'IMG') {
                             const img = mutation.target;
-                            if (mutation.attributeName === 'src' || mutation.attributeName === 'srcset') {
+                            if (mutation.attributeName === 'src' || mutation.attributeName === 'srcset'
+                                || mutation.attributeName === 'data-src' || mutation.attributeName === 'data-srcset') {
                                 delete img.dataset.fitlyAttached;
                                 attachHoverButton(img);
                             }
@@ -1674,7 +1892,7 @@
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: ['src', 'srcset', 'class', 'aria-hidden', 'hidden'],
+            attributeFilter: ['src', 'srcset', 'data-src', 'data-srcset', 'class', 'aria-hidden', 'hidden'],
         });
 
         // ==========================================

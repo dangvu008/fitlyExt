@@ -82,10 +82,28 @@ export async function handleContextTryonImage(data, tab, skipOpen = false) {
         console.log('[Fitly][DEBUG-CTX-HANDLER] pendingImage:', pendingImage?.substring(0, 100) || 'NULL');
         console.log('[Fitly][DEBUG-CTX-HANDLER] originalUrl:', originalUrl?.substring(0, 100) || 'NULL');
         console.log('[Fitly][DEBUG-CTX-HANDLER] pageUrl:', data.pageUrl?.substring(0, 80) || 'NULL');
+
+        // STEP 2b: Infer category from metadata (altText, productTitle, nearbyText, URL)
+        let detectedCategory = null;
+        if (typeof inferCategoryFromUrl === 'function') {
+            const combinedText = [
+                data.productTitle || '',
+                data.altText || '',
+                data.nearbyText || '',
+                data.pageUrl || ''
+            ].filter(Boolean).join(' ');
+            const inferred = inferCategoryFromUrl(combinedText);
+            if (inferred && inferred !== 'unknown') {
+                detectedCategory = inferred;
+                console.log('[Fitly][DEBUG-CTX-HANDLER] Category inferred:', detectedCategory);
+            }
+        }
+
         await chrome.storage.session.set({
             pending_clothing_image: pendingImage,
             pending_original_url: originalUrl,
-            pending_source_url: data.pageUrl
+            pending_source_url: data.pageUrl,
+            pending_detected_category: detectedCategory || '',
         });
         console.log('[Fitly][DEBUG-CTX-HANDLER] ✅ Session storage set successfully');
     } catch (e) {
@@ -95,11 +113,26 @@ export async function handleContextTryonImage(data, tab, skipOpen = false) {
     // STEP 3: Gửi message đến tab content script (nếu đang lắng nghe)
     const captureImage = data.previewDataUrl || data.srcUrl;
     const originalUrl = data.originalUrl || data.srcUrl;
+    // Re-read detectedCategory from what we computed above by inferring again (or read from closure)
+    let detectedCategoryForMsg = null;
+    if (typeof inferCategoryFromUrl === 'function') {
+        const combinedText = [
+            data.productTitle || '',
+            data.altText || '',
+            data.nearbyText || '',
+            data.pageUrl || ''
+        ].filter(Boolean).join(' ');
+        const inferred = inferCategoryFromUrl(combinedText);
+        if (inferred && inferred !== 'unknown') {
+            detectedCategoryForMsg = inferred;
+        }
+    }
     chrome.tabs.sendMessage(tab.id, {
         type: 'CAPTURE_IMAGE',
         imageUrl: captureImage,
         originalUrl: originalUrl,
-        sourceUrl: data.pageUrl
+        sourceUrl: data.pageUrl,
+        detectedCategory: detectedCategoryForMsg || null,
     }).catch(() => { });
 
     // STEP 3b: Gửi CAPTURE_IMAGE qua chrome.runtime.sendMessage — đến sidebar trực tiếp
@@ -109,7 +142,8 @@ export async function handleContextTryonImage(data, tab, skipOpen = false) {
         type: 'CAPTURE_IMAGE',
         imageUrl: captureImage,
         originalUrl: originalUrl,
-        sourceUrl: data.pageUrl
+        sourceUrl: data.pageUrl,
+        detectedCategory: detectedCategoryForMsg || null,
     }).catch(() => { });
 
     // STEP 4: Gửi SHOW_PENDING_CLOTHING đến sidebar với retry
@@ -187,9 +221,11 @@ export async function handleContextAddWardrobe(data, tab, skipOpen = false) {
         log('[Fitly] Detected category:', detectedCategory, '| context:', contextText.trim().slice(0, 80));
 
         // STEP 5: Store pending wardrobe item vào session storage để sidebar đọc
+        const originalUrl = data.originalUrl || data.srcUrl;
         await chrome.storage.session.set({
             pending_wardrobe_item: {
                 imageUrl: data.srcUrl,
+                originalUrl: originalUrl,
                 pageUrl: data.pageUrl || '',
                 detectedCategory: detectedCategory,
                 sourceName: sourceName,

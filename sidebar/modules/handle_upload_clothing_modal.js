@@ -1,22 +1,21 @@
 /**
  * File: handle_upload_clothing_modal.js
- * Purpose: Modal cho phép user upload ảnh quần áo trực tiếp từ device hoặc paste URL vào tủ đồ
+ * Purpose: Modal cho phép user upload ảnh quần áo trực tiếp từ device hoặc chọn từ trang web vào tủ đồ
  * Layer: Presentation
  *
  * Data Contract:
- * - Input: File từ device hoặc URL ảnh
+ * - Input: File từ device hoặc ảnh người dùng chọn trực tiếp trên trang web
  * - Output: Gửi UPLOAD_CLOTHING_TO_WARDROBE message đến background với base64 image + category
  *
  * Flow:
- * 1. openUploadClothingModal() → show modal với 2 tab (Upload / URL)
- * 2. User chọn file HOẶC paste URL → preview + validate
+ * 1. openUploadClothingModal() → show modal với 2 tab (Upload / Chọn ảnh từ web)
+ * 2. User chọn file HOẶC chọn trực tiếp món đồ trên trang web → preview + validate
  * 3. User chọn category chip → enable save button
  * 4. User confirm → convert to base64 → gửi UPLOAD_CLOTHING_TO_WARDROBE → toast success → đóng modal
  *
  * Edge Cases:
  * - File quá lớn (>10MB) → báo lỗi
  * - File không phải ảnh → báo lỗi
- * - URL không hợp lệ → báo lỗi
  * - Ảnh kích thước quá nhỏ → cảnh báo (non-blocking)
  * - User chưa đăng nhập → yêu cầu đăng nhập
  */
@@ -29,7 +28,7 @@ const UPLOAD_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 const UPLOAD_MIN_WIDTH = 100;
 const UPLOAD_MIN_HEIGHT = 100;
 const UPLOAD_ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-const UPLOAD_SLOT_CATEGORIES = new Set(['top', 'bottom', 'dress', 'shoes', 'accessories']);
+const UPLOAD_SLOT_CATEGORIES = new Set(['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories']);
 
 // ==========================================
 // STATE
@@ -37,7 +36,11 @@ const UPLOAD_SLOT_CATEGORIES = new Set(['top', 'bottom', 'dress', 'shoes', 'acce
 
 let _uploadBase64 = null;
 let _uploadSelectedCategory = null;
-let _uploadActiveTab = 'upload'; // 'upload' | 'url'
+let _uploadActiveTab = 'upload'; // 'upload' | 'web'
+let _uploadSourceMode = null; // 'upload' | 'web' | null
+let _uploadLastWebSelectionSignature = null;
+let _uploadLastWebSelectionAt = 0;
+let _uploadIsOwned = true;
 let _uploadContext = {
     targetCategory: null,
     autoSelectSlot: false,
@@ -67,6 +70,10 @@ function _normalizeUploadCategory(category) {
         vay: 'dress',
         dam: 'dress',
         dress: 'dress',
+        aokhoac: 'outerwear',
+        outerwear: 'outerwear',
+        jacket: 'outerwear',
+        coat: 'outerwear',
         giay: 'shoes',
         shoes: 'shoes',
         sneaker: 'shoes',
@@ -125,6 +132,8 @@ function _toSlotItem(rawItem, fallbackCategory) {
         name: rawItem.name || 'Uploaded Item',
         category: _normalizeUploadCategory(rawItem.category) || fallbackCategory || 'top',
         sourceUrl: rawItem.sourceUrl || rawItem.source_url || '',
+        subCategory: rawItem.subCategory || rawItem.sub_category || undefined,
+        sub_category: rawItem.subCategory || rawItem.sub_category || undefined,
         saved: true,
     };
 }
@@ -139,6 +148,9 @@ function openUploadClothingModal(presetCategory) {
     _uploadBase64 = null;
     _uploadSelectedCategory = null;
     _uploadActiveTab = 'upload';
+    _uploadSourceMode = null;
+    _uploadLastWebSelectionSignature = null;
+    _uploadLastWebSelectionAt = 0;
     _uploadContext = openCtx;
 
     const modal = document.getElementById('upload-clothing-modal');
@@ -168,6 +180,9 @@ function closeUploadClothingModal() {
         modal.classList.add('hidden');
         _uploadBase64 = null;
         _uploadSelectedCategory = null;
+        _uploadSourceMode = null;
+        _uploadLastWebSelectionSignature = null;
+        _uploadLastWebSelectionAt = 0;
         _uploadContext = { targetCategory: null, autoSelectSlot: false, onUploaded: null };
         _resetUploadModal();
     }, 250);
@@ -183,10 +198,6 @@ function _resetUploadModal() {
     // Reset file input
     const fileInput = document.getElementById('upload-clothing-file-input');
     if (fileInput) fileInput.value = '';
-
-    // Reset URL input
-    const urlInput = document.getElementById('upload-clothing-url-input');
-    if (urlInput) urlInput.value = '';
 
     // Reset category chips
     const chips = document.querySelectorAll('#upload-clothing-modal .upload-category-chip');
@@ -205,6 +216,15 @@ function _resetUploadModal() {
     // Hide error
     const errorBanner = document.getElementById('upload-error-banner');
     if (errorBanner) errorBanner.classList.add('hidden');
+
+    // Reset ownership toggle to default (owned)
+    _uploadIsOwned = true;
+    const ownershipBtns = document.querySelectorAll('#upload-clothing-modal .upload-ownership-btn');
+    ownershipBtns.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.owned === 'true');
+    });
+
+    _syncUploadWebPickerState();
 }
 
 // ==========================================
@@ -213,24 +233,24 @@ function _resetUploadModal() {
 
 function _switchUploadTab(tab) {
     _uploadActiveTab = tab;
-    const uploadTab = document.getElementById('upload-tab-upload');
-    const urlTab = document.getElementById('upload-tab-url');
     const uploadContentEl = document.getElementById('upload-content-upload');
-    const urlContentEl = document.getElementById('upload-content-url');
+    const webContentEl = document.getElementById('upload-content-web');
     const tabBtnUpload = document.getElementById('upload-tab-btn-upload');
-    const tabBtnUrl = document.getElementById('upload-tab-btn-url');
+    const tabBtnWeb = document.getElementById('upload-tab-btn-web');
 
     if (tab === 'upload') {
         uploadContentEl?.classList.remove('hidden');
-        urlContentEl?.classList.add('hidden');
+        webContentEl?.classList.add('hidden');
         tabBtnUpload?.classList.add('active');
-        tabBtnUrl?.classList.remove('active');
+        tabBtnWeb?.classList.remove('active');
     } else {
         uploadContentEl?.classList.add('hidden');
-        urlContentEl?.classList.remove('hidden');
+        webContentEl?.classList.remove('hidden');
         tabBtnUpload?.classList.remove('active');
-        tabBtnUrl?.classList.add('active');
+        tabBtnWeb?.classList.add('active');
     }
+
+    _syncUploadWebPickerState();
 }
 
 // ==========================================
@@ -260,6 +280,8 @@ function _handleFileSelect(event) {
         const base64 = e.target.result;
         _setUploadPreview(base64);
         _uploadBase64 = base64;
+        _uploadSourceMode = 'upload';
+        _syncUploadWebPickerState();
         _updateUploadSaveButton();
     };
     reader.onerror = () => {
@@ -269,49 +291,162 @@ function _handleFileSelect(event) {
 }
 
 // ==========================================
-// URL PASTE
+// WEB PICKER
 // ==========================================
 
-async function _handleUrlSubmit() {
-    const urlInput = document.getElementById('upload-clothing-url-input');
-    const url = urlInput?.value?.trim();
+function _isUploadModalVisible() {
+    const modal = document.getElementById('upload-clothing-modal');
+    return !!modal && !modal.classList.contains('hidden');
+}
 
-    if (!url) {
-        _showUploadError('Vui lòng nhập URL ảnh.');
-        return;
+function _buildUploadWebSelectionSignature(payload = {}) {
+    return payload.originalUrl || payload.imageUrl || null;
+}
+
+function _clearPendingCapturedImageStorage() {
+    return chrome.storage?.session?.remove?.(['pending_clothing_image', 'pending_source_url', 'pending_original_url'])
+        || Promise.resolve();
+}
+
+function _syncUploadWebPickerState() {
+    const shell = document.getElementById('upload-web-picker-shell');
+    const icon = document.getElementById('upload-web-picker-icon');
+    const title = document.getElementById('upload-web-picker-title');
+    const hint = document.getElementById('upload-web-picker-hint');
+    const hasWebSelection = _uploadSourceMode === 'web' && !!_uploadBase64;
+
+    shell?.classList.toggle('has-selection', hasWebSelection);
+
+    if (icon) {
+        icon.textContent = hasWebSelection ? 'check' : 'add';
+    }
+    if (title) {
+        title.textContent = hasWebSelection
+            ? (typeof t === 'function' ? t('upload_modal.web_selected_title') : 'Đã chọn ảnh từ web')
+            : (typeof t === 'function' ? t('no_item_selected') : 'Chưa chọn đồ');
+    }
+    if (hint) {
+        hint.textContent = hasWebSelection
+            ? (typeof t === 'function' ? t('upload_modal.web_selected_hint') : 'Bấm vào đây hoặc chọn vùng để thay ảnh khác')
+            : (typeof t === 'function' ? t('upload_modal.web_pick_hint') : 'Bấm vào đây để chọn ảnh quần áo từ trang đang mở');
+    }
+}
+
+async function _resolveUploadSelectionBase64(imageUrl, sourceUrl = null) {
+    if (!imageUrl || typeof imageUrl !== 'string') {
+        throw new Error('Thiếu dữ liệu ảnh');
     }
 
-    // Validate URL format
-    try {
-        new URL(url);
-    } catch {
-        _showUploadError('URL không hợp lệ. Vui lòng nhập đường dẫn ảnh đúng định dạng.');
-        return;
+    if (imageUrl.startsWith('data:image/')) {
+        return imageUrl;
     }
+
+    const prepared = typeof window.resolveUsableImageForSidebar === 'function'
+        ? await window.resolveUsableImageForSidebar(imageUrl, sourceUrl)
+        : { ok: false, displayUrl: imageUrl };
+
+    const displayUrl = prepared?.displayUrl || imageUrl;
+    if (typeof displayUrl === 'string' && displayUrl.startsWith('data:image/')) {
+        return displayUrl;
+    }
+
+    if (typeof window.fetchImageViaBackground === 'function') {
+        const proxied = await window.fetchImageViaBackground(displayUrl, sourceUrl || null);
+        if (typeof proxied === 'string' && proxied.startsWith('data:image/')) {
+            return proxied;
+        }
+    }
+
+    if (typeof displayUrl === 'string' && /^https?:\/\//i.test(displayUrl)) {
+        const result = await chrome.runtime.sendMessage({
+            type: 'FETCH_IMAGE_FOR_CACHE',
+            imageUrl: displayUrl
+        });
+
+        if (result?.success && result.base64) {
+            return result.base64;
+        }
+    }
+
+    throw new Error(prepared?.reason || 'Không thể chuyển ảnh sang dạng upload');
+}
+
+async function _consumeUploadModalWebImage(payload = {}) {
+    if (!_isUploadModalVisible() || _uploadActiveTab !== 'web') {
+        return false;
+    }
+
+    const signature = _buildUploadWebSelectionSignature(payload);
+    const isRecentDuplicate = signature
+        && _uploadLastWebSelectionSignature === signature
+        && (Date.now() - _uploadLastWebSelectionAt) < 4000;
+
+    if (isRecentDuplicate) {
+        await _clearPendingCapturedImageStorage().catch(() => { });
+        return true;
+    }
+
+    _uploadLastWebSelectionSignature = signature;
+    _uploadLastWebSelectionAt = Date.now();
 
     _hideUploadError();
     _showUploadLoading(true);
 
     try {
-        // Fetch qua background để bypass CORS
-        const result = await chrome.runtime.sendMessage({
-            type: 'FETCH_IMAGE_FOR_CACHE',
-            imageUrl: url
-        });
-
-        if (!result?.success || !result.base64) {
-            throw new Error(result?.error || 'Không thể tải ảnh');
-        }
-
-        _setUploadPreview(result.base64);
-        _uploadBase64 = result.base64;
+        const base64 = await _resolveUploadSelectionBase64(payload.imageUrl, payload.sourceUrl || null);
+        _setUploadPreview(base64);
+        _uploadBase64 = base64;
+        _uploadSourceMode = 'web';
+        _syncUploadWebPickerState();
         _updateUploadSaveButton();
-    } catch (err) {
-        console.error('[Fitly] URL fetch error:', err);
-        _showUploadError('Không thể tải ảnh từ URL này. Kiểm tra lại đường dẫn hoặc thử upload trực tiếp.');
+        await _clearPendingCapturedImageStorage().catch(() => { });
+
+        if (typeof showToast === 'function') {
+            showToast('✅ Đã lấy ảnh từ trang web. Chọn phân loại rồi lưu vào tủ đồ.', 'success');
+        }
+    } catch (error) {
+        console.warn('[Fitly] Failed to use captured web image for wardrobe upload:', error?.message || error);
+        _showUploadError('Không thể lấy ảnh này vào tủ đồ. Hãy thử chọn vùng hoặc tải ảnh lên từ máy.');
+        await _clearPendingCapturedImageStorage().catch(() => { });
     } finally {
         _showUploadLoading(false);
     }
+
+    return true;
+}
+
+function _startUploadWebPicker() {
+    _hideUploadError();
+
+    if (typeof window.startImageSelection !== 'function') {
+        _showUploadError('Không thể bật chế độ chọn ảnh trên trang này.');
+        return;
+    }
+
+    window.startImageSelection();
+}
+
+async function _startUploadRegionCapture() {
+    _hideUploadError();
+
+    if (typeof window.startRegionCaptureSelection !== 'function') {
+        _showUploadError('Không thể bật chế độ chọn vùng trên trang này.');
+        return;
+    }
+
+    const result = await window.startRegionCaptureSelection({
+        showStartToast: true,
+        showFailureToast: false,
+    });
+
+    if (result?.success) return;
+
+    if (result?.reason === 'protected') {
+        _showUploadError('Không thể chọn trên trang hệ thống. Hãy mở trang web bán hàng.');
+        return;
+    }
+
+    _showUploadError('Không thể bật chế độ chọn vùng trên trang này.');
 }
 
 // ==========================================
@@ -377,6 +512,7 @@ async function _confirmUploadClothing() {
                 base64Image: _uploadBase64,
                 name: 'Uploaded Item',
                 category: chosenCategory,
+                is_owned: _uploadIsOwned,
             }
         });
 
@@ -386,12 +522,18 @@ async function _confirmUploadClothing() {
 
             const categoryLabels = {
                 top: 'Áo', bottom: 'Quần', dress: 'Váy/Đầm',
-                shoes: 'Giày', accessories: 'Phụ kiện'
+                outerwear: 'Áo khoác', shoes: 'Giày', accessories: 'Phụ kiện'
             };
             const catLabel = categoryLabels[chosenCategory] || chosenCategory;
 
             if (typeof showToast === 'function') {
-                showToast(`✅ Đã upload vào tủ đồ (${catLabel})`, 'success');
+                if (result.duplicate) {
+                    const dupMsg = (typeof t === 'function' ? t('wardrobe_duplicate') : null)
+                        || 'Ảnh này đã có trong tủ đồ rồi';
+                    showToast(`ℹ️ ${dupMsg}`, 'info');
+                } else {
+                    showToast(`✅ Đã upload vào tủ đồ (${catLabel})`, 'success');
+                }
             }
 
             // Reload local clothing source để item mới xuất hiện trong slot dropdown + wardrobe grid
@@ -498,9 +640,9 @@ function initUploadClothingModal() {
 
     // Tab buttons
     const tabBtnUpload = document.getElementById('upload-tab-btn-upload');
-    const tabBtnUrl = document.getElementById('upload-tab-btn-url');
+    const tabBtnWeb = document.getElementById('upload-tab-btn-web');
     if (tabBtnUpload) tabBtnUpload.addEventListener('click', () => _switchUploadTab('upload'));
-    if (tabBtnUrl) tabBtnUrl.addEventListener('click', () => _switchUploadTab('url'));
+    if (tabBtnWeb) tabBtnWeb.addEventListener('click', () => _switchUploadTab('web'));
 
     // File input
     const fileInput = document.getElementById('upload-clothing-file-input');
@@ -535,15 +677,15 @@ function initUploadClothingModal() {
         });
     }
 
-    // URL submit button
-    const urlSubmitBtn = document.getElementById('upload-url-submit-btn');
-    if (urlSubmitBtn) urlSubmitBtn.addEventListener('click', _handleUrlSubmit);
+    // Web picker actions
+    const webPickerTrigger = document.getElementById('upload-web-picker-trigger');
+    if (webPickerTrigger) webPickerTrigger.addEventListener('click', _startUploadWebPicker);
 
-    // URL input enter key
-    const urlInput = document.getElementById('upload-clothing-url-input');
-    if (urlInput) {
-        urlInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') _handleUrlSubmit();
+    const regionCaptureBtn = document.getElementById('upload-region-capture-btn');
+    if (regionCaptureBtn) {
+        regionCaptureBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            _startUploadRegionCapture();
         });
     }
 
@@ -556,6 +698,15 @@ function initUploadClothingModal() {
     // Confirm button
     const confirmBtn = document.getElementById('confirm-upload-clothing-btn');
     if (confirmBtn) confirmBtn.addEventListener('click', _confirmUploadClothing);
+
+    // Ownership toggle buttons
+    const ownershipBtns = document.querySelectorAll('#upload-clothing-modal .upload-ownership-btn');
+    ownershipBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            _uploadIsOwned = btn.dataset.owned === 'true';
+            ownershipBtns.forEach(b => b.classList.toggle('active', b === btn));
+        });
+    });
 
     // Upload button in wardrobe header
     const uploadBtn = document.getElementById('wardrobe-upload-btn');
@@ -570,3 +721,4 @@ function initUploadClothingModal() {
 window.openUploadClothingModal = openUploadClothingModal;
 window.closeUploadClothingModal = closeUploadClothingModal;
 window.initUploadClothingModal = initUploadClothingModal;
+window.consumeUploadModalWebImage = _consumeUploadModalWebImage;

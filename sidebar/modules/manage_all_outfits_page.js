@@ -339,8 +339,8 @@ function renderAllOutfitsGrid() {
             });
         }
 
-        // Quick hover actions
-        card.querySelectorAll('.ao-qa-btn').forEach(btn => {
+        // Quick hover actions (includes both .ao-qa-btn and .ao-qa-btn-main)
+        card.querySelectorAll('.ao-qa-btn, .ao-qa-btn-main').forEach(btn => {
             btn.addEventListener('click', async (e) => {
                 e.stopPropagation();
                 const action = btn.dataset.action;
@@ -351,8 +351,12 @@ function renderAllOutfitsGrid() {
                     if (window.handleResultShare) handleResultShare(outfit.imageUrl, outfit.name);
                 } else if (action === 'download') {
                     if (window.handleResultDownload) handleResultDownload(outfit.imageUrl, outfit.name);
-                } else if (action === 'retry') {
-                    if (window.retryOutfit) await retryOutfit(outfit);
+                } else if (action === 'continue-styling') {
+                    if (window.continueStylingFromOutfit) await window.continueStylingFromOutfit(outfit);
+                } else if (action === 'add-to-collection') {
+                    if (typeof showCollectionPicker === 'function') {
+                        showCollectionPicker(id, 'outfit');
+                    }
                 } else if (action === 'more') {
                     if (window.showOutfitContextMenu) showOutfitContextMenu(e, id);
                 }
@@ -448,6 +452,9 @@ function renderAllOutfitCard(outfit) {
     const isFav = allOutfitsFavoriteIds.includes(outfit.id);
     const isShared = outfit.isShared; // mocked
     const isNew = outfit.timestamp && (Date.now() - outfit.timestamp < 24 * 60 * 60 * 1000); // < 24h
+    const continueStylingLabel = t('all_outfits.continue_styling') === 'all_outfits.continue_styling'
+        ? 'Phối tiếp'
+        : (t('all_outfits.continue_styling') || 'Phối tiếp');
     
     // Badges HTML
     let badgesHtml = '';
@@ -468,12 +475,17 @@ function renderAllOutfitCard(outfit) {
                     ${badgesHtml}
                 </div>
 
-                <button class="ao-fav-btn ${isFav ? 'ao-fav-btn--active' : ''}" title="${isFav ? 'Bỏ Yêu thích' : 'Yêu thích'}" data-action="favorite">
-                    <span class="material-symbols-outlined">${isFav ? 'favorite' : 'favorite_border'}</span>
-                </button>
+                <div class="ao-item-center-action">
+                    <button class="ao-qa-btn-main" title="${continueStylingLabel}" data-action="continue-styling">
+                        <span class="material-symbols-outlined">styler</span> ${continueStylingLabel}
+                    </button>
+                </div>
 
                 <div class="ao-quick-actions">
-                    <button class="ao-qa-btn" title="Thử lại" data-action="retry"><span class="material-symbols-outlined">auto_fix_high</span></button>
+                    <button class="ao-fav-btn ${isFav ? 'ao-fav-btn--active' : ''}" title="${isFav ? 'Bỏ Yêu thích' : 'Yêu thích'}" data-action="favorite">
+                        <span class="material-symbols-outlined">${isFav ? 'favorite' : 'favorite_border'}</span>
+                    </button>
+                    <button class="ao-qa-btn" title="Thêm vào BST" data-action="add-to-collection"><span class="material-symbols-outlined">library_add</span></button>
                     <button class="ao-qa-btn" title="Hỏi bạn bè" data-action="share"><span class="material-symbols-outlined">share</span></button>
                     <button class="ao-qa-btn" title="Tải về" data-action="download"><span class="material-symbols-outlined">download</span></button>
                     <button class="ao-qa-btn" title="Thêm..." data-action="more"><span class="material-symbols-outlined">more_vert</span></button>

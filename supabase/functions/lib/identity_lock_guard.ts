@@ -31,16 +31,27 @@ If IMAGE B looks like a different person OR the body proportions drift, return M
 Check strictly:
 1) Face identity: eyes, nose, lips, jawline, cheekbone structure, facial proportions
 2) Skin tone consistency: face, neck, arms, hands
-3) HEAD-TO-BODY PROPORTION LOCK:
+3) AGE / DEVELOPMENT LOCK:
+   - apparent age group and developmental stage must stay the same
+   - if IMAGE A is a child, IMAGE B must remain the same child and must NOT look like a teen or adult
+   - if IMAGE A is a teen or adult, IMAGE B must not become childlike or otherwise shift age group
+4) HEAD-TO-BODY PROPORTION LOCK:
    - head size relative to shoulders must stay the same
    - neck thickness/length must stay the same
    - shoulder width and torso width must stay the same
-4) BODY GEOMETRY LOCK:
+5) BODY GEOMETRY LOCK:
    - torso length, arm length, hand size, leg length, waist position, stance width
    - pose, posture, camera angle, framing
-5) ACCESSORY / HEADWEAR LOCK:
+6) TORSO SILHOUETTE LOCK:
+   - chest / bust / pectoral size, projection, contour, spacing, and underbust line must stay the same
+   - ribcage width, upper-torso thickness, abdomen volume, waist curve, and hip width must stay the same
+   - if IMAGE B borrows the clothing model's bust/chest shape or changes feminine/masculine torso cues => MISMATCH
+   - if IMAGE B makes the same person look more athletic, more muscular, leaner, broader-chested, more toned, or more standardized than IMAGE A => MISMATCH
+   - if loose/baggy clothing hides the torso, compare shoulder line, clavicle zone, ribcage width, upper-arm spacing, and where fabric tension starts
+   - do NOT assume a fitter torso just because the outfit in IMAGE B looks cleaner or more fashionable
+7) ACCESSORY / HEADWEAR LOCK:
    - if IMAGE A has a hardhat, helmet, hat, glasses, or safety gear, IMAGE B must preserve it naturally
-6) Background structure and perspective
+8) Background structure and perspective
 
 If ANY check fails or is uncertain => MISMATCH.
 Answer EXACTLY one word:
@@ -56,11 +67,23 @@ TASK:
 - Extract ONLY garment details from INPUT A: item type, color, pattern, logo, material, layering.
 - Re-apply those garments onto INPUT B.
 - Preserve INPUT B exactly for: face, hairline, ears, neck skin, arms, hands, body proportions, pose, camera framing, and background.
+- Preserve INPUT B exactly for age group and developmental stage. If INPUT B is a child, the output must remain the same child.
 
 NON-NEGOTIABLE BODY GEOMETRY LOCK:
 - Head size relative to shoulders and torso MUST remain identical to INPUT B.
+- Age-specific facial maturity and child/adult proportions MUST remain identical to INPUT B.
 - Neck length/thickness, shoulder width, torso length, arm length, hand size, leg length, and waist position MUST remain identical to INPUT B.
+- Chest / bust / pectoral size, projection, contour, spacing, and underbust line MUST remain identical to INPUT B.
+- Ribcage width, upper-torso thickness, abdomen volume, waist curve, and hip width MUST remain identical to INPUT B.
+- For women: do NOT enlarge, shrink, lift, round, flatten, or push-up the bust.
+- For men: do NOT enlarge, shrink, flatten, or redefine the chest / pectoral shape.
+- Do NOT make the torso look fitter, more athletic, leaner, broader-chested, more toned, or more standardized than INPUT B.
+- Preserve natural non-idealized anatomy from INPUT B exactly, including flat chest, soft chest, asymmetric chest, narrow ribcage, or fuller chest.
+- Do NOT age-up, age-down, mature, infantilize, or convert the person into a generic fashion model.
 - Do NOT slim the body, enlarge the head, narrow the shoulders, shorten the torso, or lengthen the limbs.
+- Do NOT feminize or masculinize the torso or copy silhouette cues from INPUT A.
+- If the applied garment is loose, oversized, boxy, draped, or thick, preserve the same hidden torso volume from INPUT B under the fabric.
+- Use shoulder slope, clavicle width, arm-to-torso spacing, ribcage width, and drape tension from INPUT B when chest contour is obscured.
 
 ACCESSORY / HEADWEAR LOCK:
 - If INPUT B includes a hardhat, helmet, hat, glasses, or safety gear, preserve it exactly and naturally.
@@ -112,6 +135,23 @@ export function buildIdentityRefinementContentParts(params: {
   return parts
 }
 
+export function parseIdentityLockVerdict(rawVerdict: string): IdentityLockVerifyResult {
+  const normalized = String(rawVerdict || '').trim().toUpperCase().replace(/[^A-Z]/g, '')
+
+  if (normalized === 'MATCH') {
+    return { match: true, verdict: 'MATCH' }
+  }
+
+  if (normalized === 'MISMATCH') {
+    return { match: false, verdict: 'MISMATCH' }
+  }
+
+  return {
+    match: false,
+    verdict: normalized || 'UNCERTAIN_VERDICT',
+  }
+}
+
 export async function verifyIdentityLock(
   apiKey: string,
   params: {
@@ -147,16 +187,9 @@ export async function verifyIdentityLock(
 
     const data = await response.json()
     const rawVerdict = String(data.choices?.[0]?.message?.content || '').trim()
-    const normalized = rawVerdict.toUpperCase()
-
-    if (normalized.includes('MISMATCH')) {
-      return { match: false, verdict: 'MISMATCH' }
-    }
-    if (normalized.includes('MATCH')) {
-      return { match: true, verdict: 'MATCH' }
-    }
-
-    return { match: true, verdict: rawVerdict || 'EMPTY_ASSUMED_MATCH' }
+    const parsedVerdict = parseIdentityLockVerdict(rawVerdict)
+    console.log('[IdentityLockGuard] Verification verdict raw:', rawVerdict || 'EMPTY', '| parsed:', parsedVerdict.verdict)
+    return parsedVerdict
   } catch (error) {
     console.error('[IdentityLockGuard] Verification error:', error)
     return { match: true, verdict: 'VERIFIER_ERROR_ASSUMED_MATCH' }

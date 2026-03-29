@@ -20,12 +20,13 @@
 // CONSTANTS
 // ==========================================
 
-const SLOT_CATEGORIES = ['top', 'bottom', 'dress', 'shoes', 'accessories'];
+const SLOT_CATEGORIES = ['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories'];
 
 const CATEGORY_LABELS = {
     top: 'Áo',
     bottom: 'Quần',
     dress: 'Váy/Đầm',
+    outerwear: 'Áo khoác',
     shoes: 'Giày',
     accessories: 'Phụ kiện'
 };
@@ -35,6 +36,46 @@ const CATEGORY_LABELS = {
 // ==========================================
 
 let _activeDropdownCategory = null;
+
+function _getSelectedItemsForCategory(category) {
+    if (category === 'accessories') {
+        return state.selectedItems.filter(item => item.category === category);
+    }
+
+    const item = state.selectedItems.find(i => i.category === category);
+    return item ? [item] : [];
+}
+
+function _isSameItem(a, b) {
+    if (!a || !b) return false;
+    if (a.id && b.id && a.id === b.id) return true;
+    if (a.imageUrl && b.imageUrl && a.imageUrl === b.imageUrl) return true;
+    return false;
+}
+
+function _renderAccessoryStack(stackEl, badgeEl, items) {
+    if (!stackEl || !badgeEl) return;
+
+    const previewItems = items.slice(0, 3);
+    stackEl.innerHTML = previewItems.map((item, index) => `
+        <img
+            class="slot-stack-thumb slot-stack-thumb-${index}"
+            src="${item.imageUrl}"
+            alt="${item.name || 'Accessory'}"
+            loading="lazy"
+            referrerpolicy="no-referrer">
+    `).join('');
+
+    stackEl.classList.toggle('hidden', previewItems.length === 0);
+
+    if (items.length > 1) {
+        badgeEl.textContent = `+${items.length}`;
+        badgeEl.classList.remove('hidden');
+    } else {
+        badgeEl.textContent = '';
+        badgeEl.classList.add('hidden');
+    }
+}
 
 function _syncActiveSlotUI(category = null) {
     const grid = document.getElementById('outfit-slots-grid');
@@ -72,19 +113,34 @@ function renderOutfitSlotsGrid() {
         const emptyDiv = slotEl.querySelector('.outfit-slot-empty');
         const filledDiv = slotEl.querySelector('.outfit-slot-filled');
         const thumbImg = slotEl.querySelector('.slot-thumb');
+        const stackEl = slotEl.querySelector('.slot-thumb-stack');
+        const countBadge = slotEl.querySelector('.slot-count-badge');
 
-        // Find selected item for this category
-        const selectedItem = state.selectedItems.find(i => i.category === category);
+        const selectedItems = _getSelectedItemsForCategory(category);
+        const selectedItem = selectedItems[0];
 
         if (selectedItem && thumbImg) {
             // Filled state
+            const isAccessorySlot = category === 'accessories';
             thumbImg.src = selectedItem.imageUrl;
-            thumbImg.alt = selectedItem.name || category;
+            thumbImg.alt = isAccessorySlot
+                ? selectedItems.map(item => item.name || 'Accessory').join(', ')
+                : (selectedItem.name || category);
+            thumbImg.classList.toggle('hidden', isAccessorySlot);
             filledDiv?.classList.remove('hidden');
             emptyDiv?.classList.add('hidden');
             btn?.classList.add('has-item');
             removeBtn?.classList.remove('hidden');
             filledCount++;
+
+            if (isAccessorySlot) {
+                _renderAccessoryStack(stackEl, countBadge, selectedItems);
+            } else {
+                stackEl?.classList.add('hidden');
+                if (stackEl) stackEl.innerHTML = '';
+                countBadge?.classList.add('hidden');
+                if (countBadge) countBadge.textContent = '';
+            }
 
             // Error fallback for broken images
             thumbImg.onerror = function () {
@@ -106,7 +162,16 @@ function renderOutfitSlotsGrid() {
             if (thumbImg) {
                 thumbImg.src = '';
                 thumbImg.alt = '';
+                thumbImg.classList.remove('hidden');
                 delete thumbImg.dataset.retried;
+            }
+            if (stackEl) {
+                stackEl.innerHTML = '';
+                stackEl.classList.add('hidden');
+            }
+            if (countBadge) {
+                countBadge.textContent = '';
+                countBadge.classList.add('hidden');
             }
         }
     });
@@ -165,19 +230,17 @@ function openSlotDropdown(category) {
         if (itemsContainer) {
             itemsContainer.classList.remove('hidden');
 
-            const selectedItem = state.selectedItems.find(i => i.category === category);
+            const selectedItems = _getSelectedItemsForCategory(category);
 
             itemsContainer.innerHTML = items.map(item => {
-                const isSelected = selectedItem && (
-                    selectedItem.imageUrl === item.imageUrl
-                    || selectedItem.id === item.id
-                );
+                const isSelected = selectedItems.some(selectedItem => _isSameItem(selectedItem, item));
                 return `
                     <div class="slot-dropdown-item ${isSelected ? 'selected' : ''}"
                          data-url="${item.imageUrl}"
                          data-id="${item.id || ''}"
                          data-source-url="${item.sourceUrl || ''}"
                          data-name="${item.name || 'Item'}"
+                         data-sub-category="${item.subCategory || item.sub_category || ''}"
                          title="${item.name || 'Item'}">
                         <img src="${item.imageUrl}" alt="${item.name || 'Item'}" loading="lazy"
                              referrerpolicy="no-referrer">
@@ -192,13 +255,16 @@ function openSlotDropdown(category) {
                     const id = el.dataset.id;
                     const sourceUrl = el.dataset.sourceUrl;
                     const name = el.dataset.name;
+                    const subCategory = el.dataset.subCategory;
 
                     selectItemFromSlot({
                         id: id || `slot-${Date.now()}`,
                         imageUrl: url,
                         name: name,
                         category: category,
-                        sourceUrl: sourceUrl
+                        sourceUrl: sourceUrl,
+                        subCategory: subCategory || undefined,
+                        sub_category: subCategory || undefined,
                     });
                 });
             });
@@ -253,15 +319,24 @@ function _closeDropdownOnOutsideClick(e) {
 // ==========================================
 
 function selectItemFromSlot(item) {
-    // First, remove any existing item of the same category
-    const existingIdx = state.selectedItems.findIndex(i => i.category === item.category);
-    if (existingIdx > -1) {
-        state.selectedItems.splice(existingIdx, 1);
+    const isAccessorySlot = item.category === 'accessories';
+    if (!isAccessorySlot) {
+        // First, remove any existing item of the same category
+        const existingIdx = state.selectedItems.findIndex(i => i.category === item.category);
+        if (existingIdx > -1) {
+            state.selectedItems.splice(existingIdx, 1);
+        }
     }
 
     // Use toggleClothingSelection to add (it handles all the logic)
     if (window.toggleClothingSelection) {
         toggleClothingSelection(item);
+    }
+
+    if (isAccessorySlot) {
+        renderOutfitSlotsGrid();
+        openSlotDropdown(item.category);
+        return;
     }
 
     // Close dropdown
@@ -272,13 +347,15 @@ function selectItemFromSlot(item) {
 }
 
 function removeItemFromSlot(category) {
-    const idx = state.selectedItems.findIndex(i => i.category === category);
-    if (idx > -1) {
-        const removed = state.selectedItems[idx];
-        state.selectedItems.splice(idx, 1);
+    const removedItems = category === 'accessories'
+        ? state.selectedItems.filter(i => i.category === category)
+        : state.selectedItems.filter(i => i.category === category).slice(0, 1);
+
+    if (removedItems.length > 0) {
+        state.selectedItems = state.selectedItems.filter(i => i.category !== category);
 
         // Update main display image
-        if (state.clothingImage === removed.imageUrl) {
+        if (removedItems.some(item => state.clothingImage === item.imageUrl)) {
             const primaryCategories = ['dress', 'top'];
             const newPrimary = state.selectedItems.find(i => primaryCategories.includes(i.category))
                 || state.selectedItems[0];

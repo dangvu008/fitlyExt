@@ -842,14 +842,11 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
     const hasExplicitFullOutfit = items.some(item =>
         (item.transferMode || item.transfer_mode) === 'full_outfit'
     );
-    const shouldPromoteOnModelToOutfit = !hasExplicitFullOutfit && items.length === 1 && (onModelItems?.length || 0) > 0;
-    const modeProbeItems = items.map(item => ({ ...item }));
-    if (shouldPromoteOnModelToOutfit && modeProbeItems[0]) {
-        modeProbeItems[0].transferMode = 'full_outfit';
-    }
-    const fallbackMode = (hasExplicitFullOutfit || shouldPromoteOnModelToOutfit) ? 'copy_outfit' : 'style_items';
+    const fallbackMode = items.length > 1
+        ? 'style_items'
+        : (hasExplicitFullOutfit ? 'copy_outfit' : 'style_items');
     const activeTryOnMode = typeof window.resolveTryOnModeForSelection === 'function'
-        ? window.resolveTryOnModeForSelection(modeProbeItems)
+        ? window.resolveTryOnModeForSelection(items)
         : fallbackMode;
 
     // Build warnings HTML

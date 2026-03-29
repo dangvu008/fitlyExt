@@ -74,32 +74,107 @@ async function validateTryOnResult(resultImageUrl) {
     return { valid: false, error: `Ảnh kết quả lỗi: ${validation.error}. Gems sẽ không bị trừ.` };
 }
 
-function getItemTransferMode(item) {
-    const raw = item?.transferMode || item?.transfer_mode;
-    return raw === 'full_outfit' ? 'full_outfit' : 'single_item';
+function pickMetadataValue(...values) {
+    for (const value of values) {
+        if (typeof value === 'string') {
+            const normalized = value.replace(/\s+/g, ' ').trim();
+            if (normalized) return normalized;
+        }
+    }
+    return undefined;
+}
+
+function normalizeFitIntent(value) {
+    const normalized = pickMetadataValue(value)?.toLowerCase();
+    if (!normalized) return undefined;
+    if (['fitted', 'slim', 'tailored', 'body-hugging'].includes(normalized)) return 'fitted';
+    if (['regular', 'classic', 'standard'].includes(normalized)) return 'regular';
+    if (['relaxed', 'loose', 'flowy', 'boxy'].includes(normalized)) return 'relaxed';
+    if (['oversized', 'baggy', 'drop-shoulder'].includes(normalized)) return 'oversized';
+    return undefined;
+}
+
+function inferAccessorySubCategory(item = {}) {
+    const explicit = pickMetadataValue(
+        item.subCategory,
+        item.sub_category,
+        item.analysis?.subCategory,
+        item.analysis?.sub_category,
+    );
+
+    if (explicit) return explicit;
+    if ((item.category || '').toLowerCase() !== 'accessories') return undefined;
+
+    const fingerprint = [
+        item.name,
+        item.sourceUrl,
+        item.imageUrl,
+        item.originalUrl,
+    ].filter(Boolean).join(' ').toLowerCase();
+
+    const subtypeMatchers = [
+        { subCategory: 'eyewear', pattern: /\b(glasses|glass|sunglass|eyewear|goggle|kinh)\b/ },
+        { subCategory: 'watch', pattern: /\b(watch|dong ho)\b/ },
+        { subCategory: 'hat', pattern: /\b(hat|cap|beanie|bucket hat|mu)\b/ },
+        { subCategory: 'bag', pattern: /\b(bag|handbag|purse|tote|crossbody|backpack|clutch|tui)\b/ },
+        { subCategory: 'belt', pattern: /\b(belt|that lung)\b/ },
+        { subCategory: 'scarf', pattern: /\b(scarf|shawl|khan)\b/ },
+        { subCategory: 'jewelry', pattern: /\b(jewelry|jewellery|necklace|bracelet|earring|ring|brooch|chain|vong|nhan|bong tai|day chuyen)\b/ },
+    ];
+
+    const matched = subtypeMatchers.find(entry => entry.pattern.test(fingerprint));
+    return matched?.subCategory;
+}
+
+function buildTryOnPayloadItem(item, idx, tryOnMode, imagePayload) {
+    const analysis = item?.analysis || {};
+    const finalTransferMode = tryOnMode === 'copy_outfit'
+        ? (idx === 0 ? 'full_outfit' : 'single_item')
+        : 'single_item';
+    const inferredSubCategory = inferAccessorySubCategory(item);
+
+    return {
+        image: imagePayload,
+        category: item.category || 'top',
+        name: item.name || 'Item',
+        image_type: item.imageType || item.image_type || 'unknown',
+        is_primary: item.isPrimary ?? item.is_primary ?? (idx === 0),
+        sub_category: inferredSubCategory,
+        color: pickMetadataValue(item.color, analysis.color),
+        material: pickMetadataValue(item.material, analysis.material),
+        pattern: pickMetadataValue(item.pattern, analysis.pattern),
+        fit_intent: normalizeFitIntent(item.fitIntent || item.fit_intent || analysis.fitIntent || analysis.fit_intent),
+        silhouette_notes: pickMetadataValue(
+            item.silhouetteNotes,
+            item.silhouette_notes,
+            analysis.silhouetteNotes,
+            analysis.silhouette_notes,
+        ),
+        transfer_mode: finalTransferMode
+    };
 }
 
 /**
  * Resolve try-on mode for current selection.
- * - copy_outfit: default for a single selected reference, matching the
- *   reference repo's more reliable sandwich flow for one-image try-ons.
- * - style_items: used when mixing multiple garments in one request.
+ * - style_items: safe default for normal single-garment try-ons so the AI
+ *   replaces only the requested item instead of copying the whole model look.
+ * - copy_outfit: opt-in only when the selected reference is explicitly marked
+ *   as a full outfit transfer.
+ * - Multi-item selections always stay in style_items so stale full_outfit
+ *   flags from a previous run cannot drop shoes or secondary garments.
  */
 function resolveTryOnModeForSelection(items) {
     if (!Array.isArray(items) || items.length === 0) {
         return 'style_items';
     }
 
-    const hasExplicitFullOutfit = items.some(item => getItemTransferMode(item) === 'full_outfit');
-    if (hasExplicitFullOutfit) {
-        return 'copy_outfit';
+    if (items.length > 1) {
+        return 'style_items';
     }
 
-    if (items.length === 1) {
-        return 'copy_outfit';
-    }
-
-    return 'style_items';
+    const singleItem = items[0] || {};
+    const transferMode = singleItem.transferMode || singleItem.transfer_mode || 'single_item';
+    return transferMode === 'full_outfit' ? 'copy_outfit' : 'style_items';
 }
 
 async function processTryOn(event) {
@@ -111,6 +186,11 @@ async function processTryOn(event) {
     console.log('[DEBUG-TRYON] state.authenticated:', state.authenticated);
     if (!state.modelImage || state.selectedItems.length === 0) {
         showToast(t('select_model_and_item'), 'error');
+        return;
+    }
+
+    if (state.selectedItems.length > 4) {
+        showToast('Mỗi lần thử đồ hiện hỗ trợ tối đa 4 món. Hãy bỏ bớt một món rồi thử lại.', 'warning');
         return;
     }
 
@@ -132,19 +212,14 @@ async function processTryOn(event) {
     }
 
     showLoading(true, useMock ? t('running_simulation') : t('processing'));
-    updateProgress(10);
+    setLoadingStage('preparing');
 
     state.tryonProcessing = true;
     const tryOnMode = resolveTryOnModeForSelection(state.selectedItems);
     console.log('[DEBUG-TRYON] mode:', tryOnMode);
     console.log('[DEBUG-TRYON] Confirmed by user, starting processing...');
+    let progressInterval = null;
     try {
-
-        const progressInterval = setInterval(() => {
-            const current = parseInt(elements.loadingProgressBar?.style.width || '10');
-            if (current < 85) updateProgress(current + Math.random() * 10);
-        }, 800);
-
         const clothingImagesPayload = await Promise.all(state.selectedItems.map(async (item, idx) => {
             let imagePayload = item.imageUrl;
             
@@ -167,20 +242,7 @@ async function processTryOn(event) {
                 } catch (_) { /* keep original URL */ }
             }
 
-            const requestedTransferMode = getItemTransferMode(item);
-            const finalTransferMode = tryOnMode === 'copy_outfit'
-                ? (idx === 0 ? 'full_outfit' : 'single_item')
-                : requestedTransferMode;
-
-            return {
-                image: imagePayload,
-                category: item.category || 'top',
-                name: item.name || 'Item',
-                image_type: item.imageType || item.image_type || 'unknown',
-                is_primary: item.isPrimary ?? item.is_primary ?? (idx === 0),
-                sub_category: item.subCategory || item.sub_category || undefined,
-                transfer_mode: finalTransferMode
-            };
+            return buildTryOnPayloadItem(item, idx, tryOnMode, imagePayload);
         }));
         const primaryClothingImage = clothingImagesPayload.find(i => i.is_primary)?.image || state.clothingImage;
 
@@ -202,9 +264,19 @@ async function processTryOn(event) {
             } catch(e) { console.error('Base64 convert error:', e) }
         }
 
+        setLoadingStage('uploading');
+
         const sendTimestamp = Date.now();
         let response;
         try {
+            setLoadingStage('generating', {
+                progress: 46,
+                note: 'AI đang dựng outfit mới và tinh chỉnh chi tiết.',
+            });
+            progressInterval = setInterval(() => {
+                const current = parseFloat(elements.loadingProgressBar?.style.width || '46');
+                if (current < 82) updateProgress(current + Math.random() * 6);
+            }, 900);
             response = await chrome.runtime.sendMessage({
                 type: 'PROCESS_TRYON',
                 data: {
@@ -230,7 +302,7 @@ async function processTryOn(event) {
         console.log('[DEBUG-TRYON] response:', JSON.stringify(response, null, 2));
 
         clearInterval(progressInterval);
-        updateProgress(100);
+        progressInterval = null;
 
         if (!response) {
             console.error('[DEBUG-TRYON] ❌ Response is null/undefined — SW có thể đã bị kill');
@@ -239,7 +311,11 @@ async function processTryOn(event) {
         }
 
         if (response.success) {
-            updateProgress(95);
+            setLoadingStage('finalizing', {
+                note: response.cached
+                    ? 'Đang kiểm tra lại kết quả đã lưu trong cache.'
+                    : 'Đang kiểm tra chất lượng ảnh và chuẩn bị hiển thị.',
+            });
             if (elements.loadingText) elements.loadingText.textContent = t('checking_image');
 
             if (response.cached) {
@@ -285,6 +361,7 @@ async function processTryOn(event) {
 
             await loadUserModels();
             await loadRecentClothing();
+            updateProgress(100);
             updateUI();
         } else {
             const errorMessage = response.error || t('error_occurred');
@@ -338,6 +415,7 @@ async function processTryOn(event) {
         console.error('[DEBUG-TRYON] Stack:', error.stack);
         showErrorOverlay(true, t('processing_error'));
     } finally {
+        clearInterval(progressInterval);
         state.tryonProcessing = false;
         showLoading(false);
     }
@@ -348,3 +426,4 @@ window.validateImageUrl = validateImageUrl;
 window.validateTryOnResult = validateTryOnResult;
 window.processTryOn = processTryOn;
 window.resolveTryOnModeForSelection = resolveTryOnModeForSelection;
+window.buildTryOnPayloadItem = buildTryOnPayloadItem;

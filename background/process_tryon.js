@@ -24,6 +24,33 @@ import { resolveTryOnAuth } from './resolve_tryon_auth.js';
 import { callEdgeWithRetry } from './call_edge_with_retry.js';
 import { uploadAndPersistResult } from './upload_tryon_result.js';
 
+function _normalizeMetadataText(value) {
+    if (typeof value !== 'string') return undefined;
+    const normalized = value.replace(/\s+/g, ' ').trim();
+    return normalized || undefined;
+}
+
+function _normalizeFitIntent(value) {
+    const normalized = _normalizeMetadataText(value)?.toLowerCase();
+    if (!normalized) return undefined;
+    if (['fitted', 'slim', 'tailored', 'body-hugging'].includes(normalized)) return 'fitted';
+    if (['regular', 'classic', 'standard'].includes(normalized)) return 'regular';
+    if (['relaxed', 'loose', 'flowy', 'boxy'].includes(normalized)) return 'relaxed';
+    if (['oversized', 'baggy', 'drop-shoulder'].includes(normalized)) return 'oversized';
+    return undefined;
+}
+
+function _normalizeClothingPayloadItem(item = {}) {
+    return {
+        ...item,
+        color: _normalizeMetadataText(item.color),
+        material: _normalizeMetadataText(item.material),
+        pattern: _normalizeMetadataText(item.pattern),
+        fit_intent: _normalizeFitIntent(item.fit_intent),
+        silhouette_notes: _normalizeMetadataText(item.silhouette_notes),
+    };
+}
+
 export async function handleProcessTryOn(data) {
     log('[TRYON] handleProcessTryOn START |', new Date().toISOString());
 
@@ -103,6 +130,8 @@ export async function handleProcessTryOn(data) {
             model: result.model || null,
             mode_used: result.mode_used || data.tryon_mode || null,
             warning: result.warning || null,
+            warning_codes: result.warning_codes || [],
+            guard_results: result.guard_results || null,
         };
     } catch (error) {
         // Typed errors from sub-modules
@@ -131,13 +160,18 @@ export async function handleProcessTryOn(data) {
 async function _prepareImages(data) {
     let clothingImages = [];
     if (data.clothing_images && Array.isArray(data.clothing_images)) {
-        clothingImages = data.clothing_images;
+        clothingImages = data.clothing_images.map(item => _normalizeClothingPayloadItem(item));
     } else if (data.clothing_image) {
         clothingImages = [{
             image: data.clothing_image,
             category: data.clothing_category || 'top',
             name: data.clothing_name || 'Item',
-            image_type: data.image_type || 'unknown'
+            image_type: data.image_type || 'unknown',
+            color: _normalizeMetadataText(data.color),
+            material: _normalizeMetadataText(data.material),
+            pattern: _normalizeMetadataText(data.pattern),
+            fit_intent: _normalizeFitIntent(data.fit_intent),
+            silhouette_notes: _normalizeMetadataText(data.silhouette_notes),
         }];
     }
 

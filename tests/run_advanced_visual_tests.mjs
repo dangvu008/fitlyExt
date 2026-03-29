@@ -22,7 +22,9 @@ const SUPABASE_URL = 'https://lluidqwmyxuonvmcansp.supabase.co'
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxsdWlkcXdteXh1b252bWNhbnNwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njg5ODkxNjMsImV4cCI6MjA4NDU2NTE2M30.mXg9_pJ4igSn4LeVwcvT4tlEMoRFY54nSdNbEnzp734'
 
 const RESULTS_DIR = resolve(__dirname, 'visual_results')
-const ARTIFACTS_DIR = resolve(__dirname, '../../../../../../.gemini/antigravity/brain/80e927ae-1ae1-428f-a243-b97cc2a6e941')
+const ARTIFACTS_DIR = process.env.ADVANCED_TEST_ARTIFACTS_DIR
+    ? resolve(process.env.ADVANCED_TEST_ARTIFACTS_DIR)
+    : resolve(__dirname, 'test_assets')
 
 const DELAY_BETWEEN_TESTS = 15000
 

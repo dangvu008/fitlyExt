@@ -17,15 +17,43 @@
 
 // Set of hidden item IDs (loaded from storage)
 let hiddenClothingIds = new Set();
+let triedClothingUrls = new Set();
+
+// Ensure imageUrl is stable
+function _normalizeTrackedUrl(url) {
+    if (!url) return '';
+    try {
+        const parsed = new URL(url);
+        return parsed.origin + parsed.pathname;
+    } catch {
+        return url;
+    }
+}
+
 
 async function loadHiddenClothingIds() {
     try {
-        const result = await chrome.storage.local.get(['hidden_clothing_ids']);
+        const result = await chrome.storage.local.get(['hidden_clothing_ids', 'fitly_tried_clothing_urls']);
         if (result.hidden_clothing_ids && Array.isArray(result.hidden_clothing_ids)) {
             hiddenClothingIds = new Set(result.hidden_clothing_ids);
         }
+        if (result.fitly_tried_clothing_urls && Array.isArray(result.fitly_tried_clothing_urls)) {
+            triedClothingUrls = new Set(result.fitly_tried_clothing_urls);
+        }
     } catch (error) {
         console.error('Failed to load hidden clothing ids:', error);
+    }
+}
+
+function markClothingAsTried(imageUrl) {
+    if (!imageUrl) return;
+    const url = _normalizeTrackedUrl(imageUrl);
+    if (!triedClothingUrls.has(url)) {
+        triedClothingUrls.add(url);
+        // Persist with a reasonable max size (e.g., last 500 items)
+        try {
+            chrome.storage.local.set({ 'fitly_tried_clothing_urls': [...triedClothingUrls].slice(-500) });
+        } catch (error) {}
     }
 }
 
@@ -57,8 +85,9 @@ async function toggleHideClothingItem(itemId, imageUrl) {
 }
 
 function toggleClothingSelection(item) {
-    if (!item.category) {
-        item.category = state.selectedCategory || 'top';
+    if (!item.category || item.category === 'all') {
+        const cachedItem = state.recentClothing?.find(i => i.imageUrl === item.imageUrl);
+        item.category = cachedItem?.category || state.selectedCategory || 'top';
     }
 
     const incomingOriginalUrl = item._originalUrl || item.originalUrl || null;
@@ -92,33 +121,29 @@ function toggleClothingSelection(item) {
             item.originalUrl = item._originalUrl;
         }
 
-        // STEP: Duplicate category detection — warn for stacking top/bottom/dress
-        const singleCategories = ['top', 'bottom', 'dress'];
+        // AUTO-REPLACE LOGIC
+        // 1. Same category (for all single category slots) -> remove the old one automatically
+        const singleCategories = ['top', 'bottom', 'dress', 'outerwear', 'shoes'];
         if (singleCategories.includes(item.category)) {
-            const duplicates = state.selectedItems.filter(i => i.category === item.category);
-            if (duplicates.length > 0) {
-                const catLabel = getCategoryLabel(item.category);
-                showToast(
-                    t('quality_warning.duplicate_category', {
-                        count: duplicates.length + 1,
-                        category: catLabel
-                    }),
-                    'warning'
-                );
+            const removed = state.selectedItems.filter(i => i.category === item.category && i.id !== item.id);
+            state.selectedItems = state.selectedItems.filter(i => i.category !== item.category);
+            if (removed.length > 0) {
+                // optional: showToast(`Đã thay thế ${getCategoryLabel(item.category)}`, 'info');
             }
         }
 
-        // STEP: Dress + top/bottom combo warning
+        // 2. Mutual exclusion between Dress and Top/Bottom
         if (item.category === 'dress') {
-            const hasTop = state.selectedItems.some(i => i.category === 'top');
-            const hasBottom = state.selectedItems.some(i => i.category === 'bottom');
-            if (hasTop || hasBottom) {
-                showToast(t('quality_warning.combo_dress_conflict'), 'warning');
+            const removed = state.selectedItems.filter(i => i.category === 'top' || i.category === 'bottom');
+            state.selectedItems = state.selectedItems.filter(i => i.category !== 'top' && i.category !== 'bottom');
+            if (removed.length > 0) {
+                showToast(t('replaced_conflict_with_dress', { default: 'Đã bỏ Áo/Quần để mặc Váy' }), 'info');
             }
         } else if (item.category === 'top' || item.category === 'bottom') {
-            const hasDress = state.selectedItems.some(i => i.category === 'dress');
-            if (hasDress) {
-                showToast(t('quality_warning.combo_dress_conflict'), 'warning');
+            const removed = state.selectedItems.filter(i => i.category === 'dress');
+            state.selectedItems = state.selectedItems.filter(i => i.category !== 'dress');
+            if (removed.length > 0) {
+                showToast(t('replaced_dress_with_piece', { default: 'Đã bỏ Váy để mặc Áo/Quần' }), 'info');
             }
         }
 
@@ -210,23 +235,51 @@ async function loadRecentClothing() {
             const wardrobeRes = await chrome.runtime.sendMessage({ type: 'GET_WARDROBE', data: {} });
             if (wardrobeRes?.success && wardrobeRes.items?.length > 0) {
                 // Merge chỉ items chưa có trong recentClothing (dedup theo imageUrl)
-                const existingUrls = new Set(state.recentClothing.map(i => i.imageUrl || i.image_url));
+                const existingUrls = new Set(
+                    state.recentClothing.flatMap(i => [
+                        i.imageUrl || i.image_url,
+                        i.originalUrl || i.original_image_url || null,
+                    ].filter(Boolean))
+                );
                 for (const wItem of wardrobeRes.items) {
-                    const url = wItem.image_url || wItem.imageUrl;
+                    let url = wItem.image_url || wItem.imageUrl;
+                    const originalUrl = wItem.original_image_url || wItem.originalUrl || url;
+
+                    // FIX: Detect truncated data: URLs (legacy bug stored base64 truncated at 500 chars)
+                    // These cannot be displayed — replace with originalUrl (external HTTP URL)
+                    // which can be loaded via browser or fetched via background service worker
+                    const isTruncatedDataUrl = url && url.startsWith('data:image/') && url.endsWith('...');
+                    if (isTruncatedDataUrl) {
+                        // Prefer originalUrl (original HTTP source) or source_url as display URL
+                        if (originalUrl && originalUrl.startsWith('http')) {
+                            url = originalUrl;
+                        } else if (wItem.source_url && wItem.source_url.startsWith('http')) {
+                            url = wItem.source_url;
+                        }
+                        // If still a truncated data URL, skip this item (can't display)
+                        if (url.startsWith('data:') && url.endsWith('...')) continue;
+                    }
+
                     // Bỏ qua items category 'outfit' — không phải quần áo đơn lẻ
-                    if (!url || existingUrls.has(url) || wItem.category === 'outfit') continue;
+                    if (!url || existingUrls.has(url) || existingUrls.has(originalUrl) || wItem.category === 'outfit') continue;
                     state.recentClothing.push({
                         id: wItem.id,
                         imageUrl: url,
+                        originalUrl,
                         sourceUrl: wItem.source_url || '',
                         name: wItem.name || 'Item',
                         category: wItem.category || null,
+                        subCategory: wItem.subCategory || wItem.sub_category || undefined,
+                        sub_category: wItem.subCategory || wItem.sub_category || undefined,
                         sourceType: 'online',
                         timestamp: wItem.created_at ? new Date(wItem.created_at).getTime() : Date.now(),
                         tryCount: 0,
                         saved: true,
+                        is_owned: wItem.is_owned === true,
+                        is_favorite: wItem.is_favorite === true,
                     });
                     existingUrls.add(url);
+                    if (originalUrl) existingUrls.add(originalUrl);
                 }
             }
         } catch (e) {
@@ -290,7 +343,9 @@ function renderClothingHistory() {
             <div class="clothing-history-item ${isSelected ? 'selected' : ''} ${isSaved ? 'saved' : ''} ${hasSourceUrl ? 'has-source' : ''}"
                  data-id="${item.id || ''}"
                  data-url="${item.imageUrl}"
+                 data-category="${item.category || ''}"
                  data-source-url="${item.sourceUrl || ''}"
+                 data-sub-category="${item.subCategory || item.sub_category || ''}"
                  data-source-type="${item.sourceType || 'online'}"
                  data-cached-key="${item.cachedKey || item.id || ''}"
                  title="${isSaved ? t('clothing_history.saved_tooltip') : t('clothing_history.select_tooltip')}${hasSourceUrl ? ` • ${t('clothing_history.has_link_tooltip')}` : ''}${isLocalUpload ? ` • ${t('clothing_history.local_upload_tooltip')}` : ''}">
@@ -305,11 +360,8 @@ function renderClothingHistory() {
                 <button class="clothing-quick-try" data-action="quick-try" title="${t('clothing_history.quick_try_tooltip')}">
                     ✨ ${t('clothing_history.quick_try_button')}
                 </button>
-                <button class="clothing-hide-toggle" data-action="hide" title="Tắt item">
-                    <span class="material-symbols-outlined">close</span>
-                </button>
                 <div class="clothing-item-actions">
-                    ${hasSourceUrl ? `<button class="clothing-action-btn visit-btn" data-action="visit" title="${t('clothing_history.visit_product_page')}">🛒</button>` : ''}
+                    ${hasSourceUrl ? `<button class="clothing-action-btn visit-btn" data-action="visit" title="${t('clothing_history.visit_product_page')}"><span class="material-symbols-outlined">open_in_new</span></button>` : ''}
                     ${!isSaved ? `<button class="clothing-action-btn save-btn" data-action="save" title="${t('clothing_history.save_to_collection')}">♥</button>` : ''}
                     <button class="clothing-action-btn delete-btn" data-action="delete" title="${t('delete')}">×</button>
                 </div>
@@ -361,29 +413,22 @@ function renderClothingHistory() {
     });
 
     grid.querySelectorAll('.clothing-history-item').forEach(item => {
-        // Hide toggle button — always visible, dedicated listener
-        const hideToggle = item.querySelector('.clothing-hide-toggle');
-        if (hideToggle) {
-            hideToggle.addEventListener('click', async (e) => {
-                e.stopPropagation();
-                const url = item.dataset.url;
-                const id = item.dataset.id;
-                await toggleHideClothingItem(id, url);
-            });
-        }
-
         item.addEventListener('click', (e) => {
-            if (e.target.closest('.clothing-item-actions') || e.target.closest('.clothing-hide-toggle')) return;
+            if (e.target.closest('.clothing-item-actions')) return;
             const url = item.dataset.url;
+            const itemCategory = item.dataset.category;
             const sourceUrl = item.dataset.sourceUrl;
+            const subCategory = item.dataset.subCategory;
             const id = item.dataset.id;
             const name = item.querySelector('.thumbnail-label')?.textContent || 'Item';
             toggleClothingSelection({
                 id: id || `item-${Date.now()}`,
                 imageUrl: url,
                 name,
-                category: state.selectedCategory,
-                sourceUrl
+                category: itemCategory || state.selectedCategory || 'top',
+                sourceUrl,
+                subCategory: subCategory || undefined,
+                sub_category: subCategory || undefined,
             });
         });
 
@@ -414,10 +459,14 @@ async function deleteClothingFromHistory(clothingId, imageUrl) {
         await toggleHideClothingItem(clothingId, imageUrl);
     }
 
+    // Capture originalUrl for comprehensive tombstoning
+    const localItem = state.recentClothing.find(i => i.imageUrl === imageUrl || i.id === clothingId);
+    const originalUrl = localItem?.originalUrl || localItem?.original_image_url || null;
+
     try {
         const response = await chrome.runtime.sendMessage({
             type: 'DELETE_RECENT_CLOTHING',
-            data: { clothingId, imageUrl }
+            data: { clothingId, imageUrl, originalUrl }
         });
         if (response?.success) {
             if (state.clothingImage === imageUrl) state.clothingImage = null;
@@ -461,6 +510,10 @@ async function quickTryClothing(imageUrl, sourceUrl = null) {
         });
         if (!success) return;
     }
+    
+    // Mark as tried
+    markClothingAsTried(imageUrl);
+
     if (state.modelImage) {
         if (state.gemsBalance >= GEM_COST_STANDARD) {
             showToast(t('processing_try_on'), 'info');
@@ -560,20 +613,22 @@ function initMixMatchToggle() {
     let userInteracted = false;
     _syncMixMatchToggleUI(toggleBtn);
 
-    // Load persisted state without overriding user interactions that happen first.
-    _getLocalStorage(['fitly_mix_match_mode'])
-        .then((result) => {
-            if (userInteracted) return;
-            state.mixMatchMode = result.fitly_mix_match_mode === true;
-            _syncMixMatchToggleUI(toggleBtn);
-        })
-        .catch((error) => {
-            console.warn('[Fitly] Failed to hydrate mix-match mode:', error?.message || error);
-        });
+    // DESIGN: mixMatchMode always starts OFF on homepage load.
+    // Users can toggle it on manually when they want to mix-match.
+    state.mixMatchMode = false;
+    _syncMixMatchToggleUI(toggleBtn);
 
     toggleBtn.addEventListener('click', () => {
         userInteracted = true;
         state.mixMatchMode = !state.mixMatchMode;
+
+        // Reset continue styling mode khi toggle mix-match — hiện lại vùng upload
+        if (!state.mixMatchMode && state.continueStylingMode) {
+            state.continueStylingMode = false;
+            const clothingContainer = document.getElementById('clothing-image-container');
+            if (clothingContainer) clothingContainer.classList.remove('hidden');
+        }
+
         _syncMixMatchToggleUI(toggleBtn);
 
         // Persist
@@ -582,7 +637,14 @@ function initMixMatchToggle() {
         });
 
         // When switching to single mode and multiple items selected, keep only primary
-        if (!state.mixMatchMode && state.selectedItems.length > 1) {
+        if (state.mixMatchMode) {
+            // Khi bật chế độ phối đồ, giữ nguyên các item đã chọn (context preservation).
+            saveSelectedItems();
+            if (window.updateUI) updateUI();
+            if (window.renderClothingHistory) renderClothingHistory();
+            if (window.renderOutfitSlotsGrid) renderOutfitSlotsGrid();
+            showToast(t('mix_match_on'), 'info');
+        } else if (!state.mixMatchMode && state.selectedItems.length > 1) {
             const primary = state.selectedItems.find(i => i.imageUrl === state.clothingImage) || state.selectedItems[0];
             state.selectedItems = [primary];
             state.clothingImage = primary.imageUrl;
@@ -612,6 +674,8 @@ window.clearClothingHistory = clearClothingHistory;
 window.loadHiddenClothingIds = loadHiddenClothingIds;
 window.toggleHideClothingItem = toggleHideClothingItem;
 window.setPrimaryItem = setPrimaryItem;
+window.triedClothingUrls = triedClothingUrls;
+window._normalizeTrackedUrl = _normalizeTrackedUrl;
 
 /**
  * Set a selected item as the primary (hero) display image.
@@ -627,3 +691,36 @@ function setPrimaryItem(item) {
     if (window.renderClothingHistory) renderClothingHistory();
     showToast(`${getCategoryLabel(item.category) || 'Item'} — đã đặt làm item chính`, 'info');
 }
+
+/**
+ * Checks if a clothing item has been tried on before.
+ * Uses both explicit tracking (triedClothingUrls) and implicit history (state.results).
+ */
+function hasItemBeenTried(imageUrl) {
+    if (!imageUrl) return false;
+    const trackedUrl = _normalizeTrackedUrl(imageUrl);
+    
+    // Check 1: In the explicit set of clicked "quick try" items
+    if (triedClothingUrls.has(trackedUrl)) {
+        return true;
+    }
+    
+    // Check 2: Check all generated results to see if this clothing was used
+    if (window.state && Array.isArray(window.state.results)) {
+        for (const res of window.state.results) {
+            // clothingUrl is populated for results
+            if (res.clothingUrl) {
+                if (_normalizeTrackedUrl(res.clothingUrl) === trackedUrl) {
+                    return true;
+                }
+            } else if (res.clothing_image_url) {
+                if (_normalizeTrackedUrl(res.clothing_image_url) === trackedUrl) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+window.hasItemBeenTried = hasItemBeenTried;

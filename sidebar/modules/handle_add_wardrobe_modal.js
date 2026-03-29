@@ -37,6 +37,7 @@ const WARDROBE_EXCLUDED_URL_PATTERNS = /\b(icon|logo|sprite|avatar|badge|flag|em
 let _pendingWardrobeItem = null;
 let _selectedCategory = null;
 let _qualityWarningDismissed = false;
+let _selectedIsOwned = true;
 
 function openAddWardrobeModal(data) {
     _pendingWardrobeItem = data;
@@ -86,10 +87,14 @@ function openAddWardrobeModal(data) {
         _selectCategory(_selectedCategory);
     }
 
-    // STEP 4: Update save button state
+    // STEP 4: Reset ownership toggle to default (owned)
+    _selectedIsOwned = true;
+    _resetOwnershipToggle(modal);
+
+    // STEP 5: Update save button state
     _updateSaveButton();
 
-    // STEP 5: Show modal with animation
+    // STEP 6: Show modal with animation
     modal.classList.remove('hidden');
     requestAnimationFrame(() => {
         modal.classList.add('visible');
@@ -106,6 +111,7 @@ function closeAddWardrobeModal() {
         _pendingWardrobeItem = null;
         _selectedCategory = null;
         _qualityWarningDismissed = false;
+        _selectedIsOwned = true;
         _resetCategoryChips();
         _hideQualityWarning();
 
@@ -245,11 +251,13 @@ async function _confirmAddToWardrobe() {
             type: 'ADD_TO_WARDROBE',
             data: {
                 image_url: _pendingWardrobeItem.imageUrl,
+                original_image_url: _pendingWardrobeItem.originalUrl || _pendingWardrobeItem.imageUrl,
                 source_url: _pendingWardrobeItem.pageUrl || '',
                 name: itemName,
                 category: _selectedCategory,
                 storage_type: 'external',
-                sourceType: 'online'
+                sourceType: 'online',
+                is_owned: _selectedIsOwned,
             }
         });
 
@@ -267,9 +275,11 @@ async function _confirmAddToWardrobe() {
                 }
             } else {
                 // Lưu vào tủ đồ thông thường
+                const savedImageUrl = result.item?.image_url || result.item?.imageUrl || _pendingWardrobeItem.imageUrl;
+                const savedOriginalUrl = _pendingWardrobeItem.originalUrl || _pendingWardrobeItem.imageUrl;
                 const categoryLabels = {
                     top: 'Áo', bottom: 'Quần', dress: 'Váy/Đầm',
-                    shoes: 'Giày', accessories: 'Phụ kiện'
+                    outerwear: 'Áo khoác', shoes: 'Giày', accessories: 'Phụ kiện'
                 };
                 const catLabel = categoryLabels[_selectedCategory] || _selectedCategory;
                 if (typeof showToast === 'function') {
@@ -280,7 +290,8 @@ async function _confirmAddToWardrobe() {
                 await chrome.runtime.sendMessage({
                     type: 'SAVE_RECENT_CLOTHING',
                     data: {
-                        imageUrl: _pendingWardrobeItem.imageUrl,
+                        imageUrl: savedImageUrl,
+                        originalUrl: savedOriginalUrl,
                         sourceUrl: _pendingWardrobeItem.pageUrl || '',
                         name: itemName,
                         category: _selectedCategory,
@@ -359,6 +370,22 @@ function initAddWardrobeModal() {
             _hideQualityWarning();
         });
     }
+
+    // Ownership toggle buttons
+    const ownershipBtns = modal?.querySelectorAll('.ownership-toggle-btn');
+    ownershipBtns?.forEach(btn => {
+        btn.addEventListener('click', () => {
+            _selectedIsOwned = btn.dataset.owned === 'true';
+            ownershipBtns.forEach(b => b.classList.toggle('active', b === btn));
+        });
+    });
+}
+
+function _resetOwnershipToggle(container) {
+    const btns = container?.querySelectorAll('.ownership-toggle-btn');
+    btns?.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.owned === 'true');
+    });
 }
 
 // Expose ra window

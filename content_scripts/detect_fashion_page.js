@@ -171,6 +171,10 @@
     /** Product page URL patterns — Shopify, WooCommerce, and generic e-commerce */
     const PRODUCT_PATH_PATTERNS = /\/(product|p|item|i|dp|pd|detail|goods|shohin|sangpum|barang|produk|products|shop|product-category|collections)[/\-]/i;
 
+    // Additional constants for social media detection
+    const SOCIAL_MEDIA_FASHION_KEYWORDS = /fashion|clothing|apparel|shopping|store|shop|clothes|style|outfit|wardrobe|accessory|dress|shirt|pants|boutique|streetwear|luxury|minimalist|trang\s?phục|quần\s?áo|thời\s?trang/i;
+    const SOCIAL_MEDIA_DOMAINS = /facebook\.com|instagram\.com|pinterest\.com|tiktok\.com|twitter\.com|x\.com/;
+
     // ==========================================
     // DETECTION LOGIC
     // ==========================================
@@ -412,9 +416,18 @@
         // PRIORITY: Platform/product page detection (language-agnostic)
         if (isEcommerceProductPage()) return true;
 
+        // SOCIAL MEDIA SAFEGUARD:
+        // Facebook/IG/etc. have many fashion keywords but are not fashion shops.
+        // We only return true if we find EXPLICIT fashion signals.
+        const hostname = window.location.hostname;
+        const isSocialMedia = SOCIAL_MEDIA_DOMAINS.test(hostname);
+
         // STEP 1: Check <title>
         const title = document.title || '';
-        if (FASHION_KEYWORDS.test(title)) return true;
+        if (FASHION_KEYWORDS.test(title)) {
+            // On social media, title check is not enough (e.g. "Fashion Group - FB")
+            if (!isSocialMedia) return true;
+        }
 
         // STEP 2: Check <meta name="keywords"> and <meta name="description">
         const metaKeywords = document.querySelector('meta[name="keywords"]');
@@ -434,6 +447,11 @@
         if (PRODUCT_PATH_PATTERNS.test(window.location.pathname)) {
             if (FASHION_KEYWORDS.test(window.location.href)) return true;
         }
+
+        // On social media, stop here if we haven't found a strong signal yet.
+        // We don't want to scan the whole DOM (h1, h2, nav) on FB/IG/TikTok
+        // as it causes many false positives.
+        if (isSocialMedia) return false;
 
         // STEP 5: Check page headings (h1, h2) for fashion keywords
         const headings = document.querySelectorAll('h1, h2');

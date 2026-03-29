@@ -53,11 +53,23 @@ TASK:
 - Re-apply those garments onto INPUT B.
 - Preserve INPUT B exactly for: face, hairline, ears, neck skin, arms, hands,
   body proportions, pose, camera framing, and background.
+- Preserve INPUT B exactly for the same age group / developmental stage. If INPUT B is a child, the output must remain the same child.
 
 NON-NEGOTIABLE BODY GEOMETRY LOCK:
 - Head size relative to shoulders and torso MUST remain identical to INPUT B.
+- Age-specific facial maturity and child/adult proportions MUST remain identical to INPUT B.
 - Neck length/thickness, shoulder width, torso length, arm length, hand size, leg length, and waist position MUST remain identical to INPUT B.
+- Chest / bust / pectoral size, projection, contour, spacing, and underbust line MUST remain identical to INPUT B.
+- Ribcage width, upper-torso thickness, abdomen volume, waist curve, and hip width MUST remain identical to INPUT B.
+- For women: do NOT enlarge, shrink, lift, round, flatten, or push-up the bust.
+- For men: do NOT enlarge, shrink, flatten, or redefine the chest / pectoral shape.
+- Do NOT make the torso look fitter, more athletic, leaner, broader-chested, more toned, or more standardized than INPUT B.
+- Preserve natural non-idealized anatomy from INPUT B exactly, including flat chest, soft chest, asymmetric chest, narrow ribcage, or fuller chest.
+- Do NOT age-up, age-down, mature, infantilize, or convert the person into a generic fashion model.
 - Do NOT slim the body, enlarge the head, narrow the shoulders, shorten the torso, or lengthen the limbs.
+- Do NOT feminize or masculinize the torso or copy silhouette cues from INPUT A.
+- If the applied garment is loose, oversized, boxy, draped, or thick, preserve the same hidden torso volume from INPUT B under the fabric.
+- Use shoulder slope, clavicle width, arm-to-torso spacing, ribcage width, and drape tension from INPUT B when the chest contour is obscured.
 
 ACCESSORY / HEADWEAR LOCK:
 - If INPUT B includes a hardhat, helmet, hat, glasses, or safety gear, preserve it exactly and naturally.
@@ -65,6 +77,7 @@ ACCESSORY / HEADWEAR LOCK:
 STRICT RULES:
 - Never copy person identity from INPUT A.
 - Never copy body geometry, pose, or background from INPUT A.
+- Never make the output look more toned, fit, muscular, or fashion-model-like than INPUT B.
 - If there is any head/neck seam mismatch, correct it to natural anatomy.
 - Keep clothing details photorealistic and faithful to references.
 
